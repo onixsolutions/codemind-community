@@ -1,0 +1,21 @@
+import { Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { BehaviorSubject, Observable } from 'rxjs';
+
+@Injectable({
+  providedIn: 'root'
+})
+export class {{ class_name }} {
+
+  private itemsSubject = new BehaviorSubject<any[]>([]);
+  public items$ = this.itemsSubject.asObservable();
+
+  constructor(private http: HttpClient) {}
+
+  getAll(): Observable<any[]> {
+    // TODO: implement
+    return this.itemsSubject.asObservable();
+  }
+
+  // TODO: Add methods
+}

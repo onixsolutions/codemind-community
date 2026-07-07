@@ -1,0 +1,21 @@
+package {{ package }};
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+public class {{ class_name }} {
+
+    private static final Logger logger = LoggerFactory.getLogger({{ class_name }}.class);
+
+    private final {{ repository_name }} repository;
+
+    public {{ class_name }}({{ repository_name }} repository) {
+        this.repository = repository;
+    }
+
+    // TODO: Implement {{ class_name }} business logic
+}

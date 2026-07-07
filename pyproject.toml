@@ -1,0 +1,76 @@
+[tool.poetry]
+name = "codemind-sh"
+version = "0.2.0"
+description = "Local-first knowledge graph for software projects. Gives AI tools structural facts about your codebase via 11 MCP tools."
+authors = ["Mohammed <support@onixsolutions.net>"]
+license = "MIT"
+readme = "README.md"
+homepage = "https://codemind.sh"
+repository = "https://github.com/onixsolutions/codemind-community"
+documentation = "https://codemind.sh/docs"
+keywords = ["ai", "developer-tools", "codebase", "mcp", "context", "architecture"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Documentation",
+    "Typing :: Typed",
+]
+packages = [{ include = "codemind" }]
+
+[tool.poetry.urls]
+"Bug Tracker" = "https://github.com/onixsolutions/codemind-community/issues"
+"Discussions" = "https://github.com/onixsolutions/codemind-community/discussions"
+
+[tool.poetry.scripts]
+codemind = "codemind.cli:app"
+
+[tool.poetry.dependencies]
+python = "^3.11"
+typer = { version = ">=0.12", extras = ["all"] }
+rich = ">=13.7"
+pyyaml = ">=6.0"
+jinja2 = ">=3.1"
+tree-sitter = ">=0.22"
+tree-sitter-java = ">=0.23"
+tree-sitter-typescript = ">=0.23"
+tree-sitter-python = ">=0.23"
+click = ">=8.1"
+pyperclip = ">=1.9"
+watchdog = ">=4.0"
+mcp = ">=1.0"
+
+# Optional AI features
+anthropic = { version = ">=0.40", optional = true }
+
+[tool.poetry.extras]
+ai = ["anthropic"]
+all = ["anthropic"]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8.0"
+pytest-cov = ">=5.0"
+ruff = ">=0.5"
+mypy = ">=1.10"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --cov=codemind --cov-report=term-missing"
