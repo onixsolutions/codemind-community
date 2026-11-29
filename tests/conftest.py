@@ -12,28 +12,38 @@ _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 @pytest.fixture(autouse=True)
 def _isolate_global_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Keep tests away from the real ~/.codemind and off the network.
+    """Keep tests away from the real home directory and off the network.
 
-    - state.json is redirected into the test's tmp dir.
-    - Any attempt to open a non-loopback socket fails the test. CodeMind makes
-      no network calls except AI calls the user asks for, and tests mock those.
+    - ``Path.home()`` points into the test's tmp dir, so nothing a test does
+      (``init`` registering MCP servers, the one-time state file) can touch the
+      developer's real ``~/.claude.json``, Cursor or Claude Desktop config.
+    - Any attempt to open a non-loopback socket fails the test at teardown, even
+      if the code under test swallowed the error.
     """
     import socket
 
     import codemind.core.support as support_mod
 
-    monkeypatch.setattr(support_mod, "STATE_FILE", tmp_path / "codemind-home" / "state.json")
+    fake_home = tmp_path / "fake-home"
+    fake_home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setattr(support_mod, "STATE_FILE", fake_home / ".codemind" / "state.json")
 
+    attempts: list[object] = []
     real_connect = socket.socket.connect
 
     def guarded_connect(self, address, *args, **kwargs):
         host = address[0] if isinstance(address, tuple) else None
         if host is not None and host not in _LOOPBACK:
-            raise AssertionError(f"Test tried to open a network connection to {address!r}")
+            attempts.append(address)
+            raise OSError(f"network access is blocked in tests: {address!r}")
         return real_connect(self, address, *args, **kwargs)
 
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
-    yield
+    yield attempts
+    assert not attempts, f"Test tried to open network connections: {attempts}"
 
 
 @pytest.fixture

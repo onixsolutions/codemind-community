@@ -166,10 +166,49 @@ class CodeGraph:
 
     def name_index(self) -> dict[str, str]:
         """``{simple name → node ID}``. An ambiguous name maps to its lowest ID."""
-        index: dict[str, str] = {}
+        return {name: ids[0] for name, ids in self.candidates_by_name().items()}
+
+    def candidates_by_name(self) -> dict[str, list[str]]:
+        """``{simple name → sorted IDs of every node with that name}``."""
+        index: dict[str, list[str]] = {}
         for nid in sorted(self.nodes):
-            index.setdefault(self.nodes[nid].name, nid)
+            index.setdefault(self.nodes[nid].name, []).append(nid)
         return index
+
+    def best_match(
+        self,
+        name: str,
+        source_id: str,
+        candidates: dict[str, list[str]] | None = None,
+    ) -> str | None:
+        """Pick the node called *name* that *source_id* most plausibly refers to.
+
+        Several classes can share a simple name (a Java ``Offer`` entity and a
+        TypeScript ``Offer`` model, or two DTOs in different packages). Prefer a
+        node in the same language as the source, then the one whose package or
+        path shares the longest prefix with the source, then the lowest ID so
+        the result is the same on every run.
+        """
+        ids = (candidates if candidates is not None else self.candidates_by_name()).get(name)
+        if not ids:
+            return None
+        if len(ids) == 1:
+            return ids[0]
+        source = self.nodes.get(source_id)
+        if source is None:
+            return ids[0]
+        source_parts = _id_parts(source_id)
+
+        def closeness(nid: str) -> tuple[bool, int]:
+            shared = 0
+            for a, b in zip(source_parts, _id_parts(nid), strict=False):
+                if a != b:
+                    break
+                shared += 1
+            return (self.nodes[nid].language == source.language, shared)
+
+        # max() keeps the first of equal candidates, and ids is sorted.
+        return max(ids, key=closeness)
 
     def link_unresolved_targets(self) -> int:
         """Point edges whose target is a bare name at the node with that name.
@@ -177,11 +216,14 @@ class CodeGraph:
         Returns:
             The number of edges re-targeted.
         """
-        index = self.name_index()
+        candidates = self.candidates_by_name()
         linked = 0
         for edge in self.edges:
-            if edge.target not in self.nodes and edge.target in index:
-                edge.target = index[edge.target]
+            if edge.target in self.nodes:
+                continue
+            match = self.best_match(edge.target, edge.source, candidates)
+            if match is not None:
+                edge.target = match
                 linked += 1
         if linked:
             self._rebuild_indices()
@@ -264,3 +306,8 @@ class CodeGraph:
         for edge in self.edges:
             self._edges_from.setdefault(edge.source, []).append(edge)
             self._edges_to.setdefault(edge.target, []).append(edge)
+
+
+def _id_parts(node_id: str) -> list[str]:
+    """Split a node ID into its package or path segments."""
+    return node_id.replace("/", ".").split(".")

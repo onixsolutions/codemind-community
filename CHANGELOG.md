@@ -8,6 +8,11 @@ All notable changes to CodeMind are documented here.
 - **`codemind serve` crashed on fresh installs.** Version 2 of the MCP SDK removed
   the server API CodeMind uses, and the dependency allowed it. The SDK is now capped
   below 2.0.
+- **Duplicate class names resolve to the right class.** When two classes shared a
+  simple name (an Angular `AnalyticsService` and a Spring `AnalyticsService`, or two
+  DTOs in different packages), edges pointed at whichever the scan met first, so
+  Angular components appeared to call Java services directly. The target is now the
+  class in the same language and nearest package.
 - **Callers survive a class move.** Edges from other files no longer point at a node
   ID that has been removed; they re-attach when the class reappears, including in a
   different package.

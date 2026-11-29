@@ -235,3 +235,40 @@ class TestEdgeLifecycle:
             g.add_node(GraphNode(id=f"{pkg}.Util", name="Util", type="class",
                                  language="java", package=pkg, file=f"{pkg}/Util.java"))
         assert g.name_index()["Util"] == "com.a.Util"
+
+
+class TestAmbiguousNames:
+    """Two classes with the same simple name: pick the one the source means."""
+
+    @staticmethod
+    def _node(nid: str, name: str, language: str) -> GraphNode:
+        return GraphNode(id=nid, name=name, type="class", language=language,
+                         package=nid.rsplit(".", 1)[0], file=f"{nid}.x")
+
+    def test_same_language_wins_over_a_lower_id(self) -> None:
+        g = CodeGraph.empty("p")
+        g.add_node(self._node("com.shop.model.Offer", "Offer", "java"))
+        g.add_node(self._node("web/src/app/models/Offer", "Offer", "typescript"))
+        g.add_node(self._node("web/src/app/services/OfferService", "OfferService", "typescript"))
+        assert g.best_match("Offer", "web/src/app/services/OfferService") == (
+            "web/src/app/models/Offer"
+        )
+
+    def test_nearest_package_wins_within_a_language(self) -> None:
+        g = CodeGraph.empty("p")
+        g.add_node(self._node("com.app.crud.dto.DepartmentDTO", "DepartmentDTO", "java"))
+        g.add_node(self._node("com.app.shared.dto.DepartmentDTO", "DepartmentDTO", "java"))
+        g.add_node(self._node("com.app.shared.service.DeptService", "DeptService", "java"))
+        assert g.best_match("DepartmentDTO", "com.app.shared.service.DeptService") == (
+            "com.app.shared.dto.DepartmentDTO"
+        )
+
+    def test_ties_resolve_to_the_lowest_id(self) -> None:
+        g = CodeGraph.empty("p")
+        g.add_node(self._node("com.b.Util", "Util", "java"))
+        g.add_node(self._node("com.a.Util", "Util", "java"))
+        g.add_node(self._node("org.x.Caller", "Caller", "java"))
+        assert g.best_match("Util", "org.x.Caller") == "com.a.Util"
+
+    def test_unknown_name_is_none(self) -> None:
+        assert CodeGraph.empty("p").best_match("Nope", "x") is None

@@ -121,10 +121,10 @@ class GraphBuilder:
                 graph.add_node(node)
 
         # Step 3: add edges, resolving simple-name targets → full IDs
-        name_to_id = _build_name_index(graph)
+        candidates = graph.candidates_by_name()
         for pr in results:
             for edge in pr.edges:
-                resolved = _resolve_target(edge.target, name_to_id)
+                resolved = _resolve_target(graph, edge.source, edge.target, candidates)
                 graph.add_edge(GraphEdge(
                     source=edge.source,
                     target=resolved,
@@ -245,9 +245,9 @@ class GraphBuilder:
         graph.link_unresolved_targets()
 
         # Add new edges (resolve targets)
-        name_to_id = _build_name_index(graph)
+        candidates = graph.candidates_by_name()
         for edge in pr.edges:
-            resolved = _resolve_target(edge.target, name_to_id)
+            resolved = _resolve_target(graph, edge.source, edge.target, candidates)
             graph.add_edge(GraphEdge(
                 source=edge.source,
                 target=resolved,
@@ -273,18 +273,13 @@ def _walk(root: Path, exclude: Excludes):
     yield from exclude.walk(root)
 
 
-def _build_name_index(graph: CodeGraph) -> dict[str, str]:
-    """``{simple_name → fully_qualified_id}`` for all nodes in the graph."""
-    return graph.name_index()
-
-
-def _resolve_target(target: str, name_to_id: dict[str, str]) -> str:
-    """Resolve a simple class name to its fully-qualified ID if possible."""
-    # Already a full ID (contains dot or slash and exists directly)
-    if target in name_to_id.values():
+def _resolve_target(
+    graph: CodeGraph, source: str, target: str, candidates: dict[str, list[str]]
+) -> str:
+    """Resolve an edge target to a node ID if the project has a node for it."""
+    if target in graph.nodes:
         return target
-    # Simple name → full ID
-    return name_to_id.get(target, target)
+    return graph.best_match(target, source, candidates) or target
 
 
 def _run_stack_discovery(
