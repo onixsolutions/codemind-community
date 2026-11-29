@@ -3,30 +3,106 @@
 #
 # Order of preference:
 #   1. $CODEMIND_BIN, if set (for development).
-#   2. `codemind` on PATH, if it is new enough to index a project on first start.
-#   3. `uvx`, which fetches CodeMind (and Python) on demand.
-#   4. `pipx run`.
+#   2. The prebuilt program this plugin downloaded earlier.
+#   3. `codemind` on PATH, if it is new enough.
+#   4. Download the prebuilt program for this machine (once, about 25 MB), verify it against
+#      the checksum shipped with the plugin, and run it. No Python needed.
+#   5. `uvx`, then `pipx run`.
 # stdout belongs to the MCP protocol, so every message here goes to stderr.
 
-MIN_VERSION="0.3.0"
-PACKAGE="codemind-sh>=${MIN_VERSION}"
+VERSION="0.3.0"
+PACKAGE="codemind-sh>=${VERSION}"
+RELEASES="${CODEMIND_RELEASE_URL:-https://github.com/onixsolutions/codemind-community/releases/download}"
 PROJECT_DIR="${1:-$PWD}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DATA="${CLAUDE_PLUGIN_DATA:-$HOME/.codemind/plugin}"
+CACHED="$DATA/bin/$VERSION/codemind/codemind"
+
+say() { echo "codemind-mcp: $*" >&2; }
 
 # True if version $1 >= version $2 (numeric, dot-separated).
 version_ge() {
     [ "$(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$2" ]
 }
 
+# Prints the release target for this machine (e.g. macos-arm64), or nothing if unsupported.
+target() {
+    case "$(uname -s)" in
+        Darwin) os="macos" ;;
+        Linux)
+            os="linux"
+            (ldd --version 2>&1 | grep -qi -E 'glibc|gnu libc') || return 0
+            ;;
+        *) return 0 ;;
+    esac
+    case "$(uname -m)" in
+        x86_64|amd64) echo "$os-x64" ;;
+        arm64|aarch64) echo "$os-arm64" ;;
+    esac
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    else shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
+# Downloads and unpacks the prebuilt program into $DATA. Returns non-zero if it cannot.
+fetch_binary() {
+    tgt="$(target)"
+    [ -n "$tgt" ] || return 1
+    name="codemind-$VERSION-$tgt.tar.gz"
+    want="$(sed -n "s/^\([0-9a-f]\{64\}\)  $name\$/\1/p" "$HERE/checksums.txt" 2>/dev/null | head -n 1)"
+    [ -n "$want" ] || return 1
+    command -v tar >/dev/null 2>&1 || return 1
+
+    mkdir -p "$DATA/bin" || return 1
+    tmp="$(mktemp -d "$DATA/bin/.download.XXXXXX")" || return 1
+    say "downloading CodeMind $VERSION for $tgt (one time)..."
+    url="$RELEASES/v$VERSION/$name"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url" -o "$tmp/$name"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q "$url" -O "$tmp/$name"
+    else
+        false
+    fi || { say "download failed: $url"; rm -rf "$tmp"; return 1; }
+
+    if [ "$(sha256_of "$tmp/$name")" != "$want" ]; then
+        say "checksum mismatch for $name; not using it."
+        rm -rf "$tmp"
+        return 1
+    fi
+    mkdir "$tmp/out" && tar -xzf "$tmp/$name" -C "$tmp/out" || { rm -rf "$tmp"; return 1; }
+    # Another session may have finished first; either copy is fine.
+    mv "$tmp/out" "$DATA/bin/$VERSION" 2>/dev/null
+    rm -rf "$tmp"
+    [ -x "$CACHED" ] || return 1
+    # Drop programs left by older plugin versions.
+    for old in "$DATA"/bin/*; do
+        [ "$old" = "$DATA/bin/$VERSION" ] || rm -rf "$old"
+    done
+    return 0
+}
+
 if [ -n "${CODEMIND_BIN:-}" ]; then
     exec "$CODEMIND_BIN" serve --path "$PROJECT_DIR"
 fi
 
+if [ -x "$CACHED" ]; then
+    exec "$CACHED" serve --path "$PROJECT_DIR"
+fi
+
 if command -v codemind >/dev/null 2>&1; then
     installed="$(codemind --version 2>/dev/null | sed -n 's/.*v\([0-9][0-9.]*\).*/\1/p' | head -n 1)"
-    if [ -n "$installed" ] && version_ge "$installed" "$MIN_VERSION"; then
+    if [ -n "$installed" ] && version_ge "$installed" "$VERSION"; then
         exec codemind serve --path "$PROJECT_DIR"
     fi
-    echo "codemind-mcp: found CodeMind ${installed:-unknown} on PATH, need ${MIN_VERSION} or newer." >&2
+    say "found CodeMind ${installed:-unknown} on PATH, need ${VERSION} or newer."
+fi
+
+if fetch_binary; then
+    exec "$CACHED" serve --path "$PROJECT_DIR"
 fi
 
 if command -v uvx >/dev/null 2>&1; then
@@ -38,8 +114,9 @@ if command -v pipx >/dev/null 2>&1; then
 fi
 
 cat >&2 <<'MSG'
-codemind-mcp: could not start CodeMind. Install one of these, then restart Claude Code:
+codemind-mcp: could not start CodeMind. Install it one of these ways, then restart Claude Code:
 
+  npm install -g codemind-sh                           (needs Node.js)
   pip install -U codemind-sh                           (needs Python 3.11+)
   curl -LsSf https://astral.sh/uv/install.sh | sh      (uv; no Python needed)
 MSG

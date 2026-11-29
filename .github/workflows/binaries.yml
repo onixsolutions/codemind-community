@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - "packaging/**"
+      - "plugin/bin/**"
       - ".github/workflows/binaries.yml"
   workflow_dispatch:
   workflow_call:
@@ -43,6 +44,25 @@ jobs:
       - name: Runs in a container with no Python
         if: runner.os == 'Linux'
         run: docker run --rm -v "$PWD/fresh:/x:ro" ubuntu:22.04 /x/codemind/codemind --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Claude Code (no login needed for the connection check)
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Remove the pip-installed CodeMind so only the download can serve
+        run: pip uninstall -y codemind-sh
+      - name: Plugin end to end (download, verify, connect, reuse)
+        shell: bash
+        run: python packaging/plugin_e2e.py dist/codemind-*-${{ matrix.target }}.tar.gz
+      - name: Plugin end to end on Windows without Git Bash
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = (Get-ChildItem dist/codemind-*.tar.gz).FullName
+          Rename-Item "C:\Program Files\Git" "Git.off"
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "(?i)\\git|msys|mingw" }) -join ";"
+          if (Get-Command sh -ErrorAction SilentlyContinue) { throw "sh is still on PATH" }
+          python packaging/plugin_e2e.py $archive
       - uses: actions/upload-artifact@v4
         with:
           name: codemind-${{ matrix.target }}

@@ -105,6 +105,22 @@ class TestLauncher:
         assert result.stdout == ""  # stdout belongs to the MCP protocol
         assert "pip install -U codemind-sh" in result.stderr
 
-    def test_minimum_version_is_one_that_can_index_on_first_start(self) -> None:
-        minimum = re.search(r'MIN_VERSION="([\d.]+)"', LAUNCHER.read_text(encoding="utf-8")).group(1)
-        assert tuple(map(int, minimum.split("."))) >= (0, 3, 0)
+    def test_launchers_agree_with_the_plugin_version(self) -> None:
+        """Both launchers download the program for exactly the plugin's version."""
+        plugin = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        posix = re.search(r'^VERSION="([\d.]+)"', LAUNCHER.read_text(encoding="utf-8"), re.M).group(1)
+        windows = re.search(
+            r'^\$Version = "([\d.]+)"', (PLUGIN / "bin" / "codemind-mcp.ps1").read_text(encoding="utf-8"), re.M
+        ).group(1)
+        assert posix == windows == plugin["version"]
+        assert tuple(map(int, posix.split("."))) >= (0, 3, 0)
+
+    def test_windows_entry_point_sits_next_to_the_posix_launcher(self) -> None:
+        """Claude Code on Windows without Git Bash starts `codemind-mcp.cmd` instead."""
+        cmd = (PLUGIN / "bin" / "codemind-mcp.cmd").read_text(encoding="utf-8")
+        assert "codemind-mcp.ps1" in cmd
+
+    def test_checksums_file_only_lists_this_version(self) -> None:
+        version = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        for line in (PLUGIN / "bin" / "checksums.txt").read_text(encoding="utf-8").splitlines():
+            assert re.fullmatch(rf"[0-9a-f]{{64}}  codemind-{re.escape(version)}-[a-z0-9-]+\.tar\.gz", line), line
