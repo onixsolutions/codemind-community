@@ -38,7 +38,13 @@ function Get-Binary {
         Say "downloading CodeMind $Version for windows-x64 (one time)..."
         $archive = Join-Path $tmp $name
         Invoke-WebRequest -UseBasicParsing -Uri "$Releases/v$Version/$name" -OutFile $archive
-        if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower() -ne $want) {
+        # .NET directly: Get-FileHash is unavailable when Windows PowerShell is started from
+        # PowerShell 7, which hands it the wrong module path.
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $stream = [System.IO.File]::OpenRead($archive)
+        try { $got = ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace("-", "").ToLower() }
+        finally { $stream.Dispose(); $sha.Dispose() }
+        if ($got -ne $want) {
             Say "checksum mismatch for $name; not using it."
             return $false
         }
