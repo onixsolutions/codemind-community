@@ -202,3 +202,30 @@ class TestIsGraphStale:
         (cm / "graph.json").write_text("{}", encoding="utf-8")
         (tmp_path / "README.md").write_text("# hello", encoding="utf-8")
         assert not is_graph_stale(tmp_path, cm)
+
+
+class TestParseFailuresAreReported:
+    """A file the parser chokes on must be reported, not silently dropped."""
+
+    def test_build_records_the_file_and_error(self, tmp_path, monkeypatch) -> None:
+        from codemind.graph.builder import GraphBuilder
+
+        root = tmp_path / "proj"
+        (root / "src").mkdir(parents=True)
+        (root / "src" / "Good.java").write_text("public class Good {}\n", encoding="utf-8")
+        (root / "src" / "Bad.java").write_text("public class Bad {}\n", encoding="utf-8")
+        (root / ".codemind").mkdir()
+
+        builder = GraphBuilder()
+        real_parse = builder._registry.parse
+
+        def flaky(path, project_root):
+            if path.name == "Bad.java":
+                raise ValueError("boom")
+            return real_parse(path, project_root)
+
+        monkeypatch.setattr(builder._registry, "parse", flaky)
+        graph = builder.build(root, root / ".codemind")
+
+        assert graph.resolve("Good") is not None
+        assert builder.parse_failures == [("src/Bad.java", "ValueError: boom")]

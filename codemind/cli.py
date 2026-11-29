@@ -414,7 +414,8 @@ def scan(
             else:
                 progress.update(t, description=msg)
 
-        graph = GraphBuilder().build(
+        builder = GraphBuilder()
+        graph = builder.build(
             project_root=project.root,
             codemind_dir=project.codemind_dir,
             project_name=project.config.project_name or project.root.name,
@@ -463,6 +464,16 @@ def scan(
     console.print("  [bold]Graph summary[/bold]")
     console.print(f"    Components (nodes): [cyan]{nodes:,}[/cyan]")
     console.print(f"    Connections (edges): [cyan]{edges:,}[/cyan]")
+
+    if builder.parse_failures:
+        console.print(
+            f"    [yellow]⚠[/yellow] {len(builder.parse_failures)} file(s) could not be parsed "
+            "and are missing from the graph:"
+        )
+        for rel, err in builder.parse_failures[:5]:
+            console.print(f"      [dim]{rel} — {err}[/dim]")
+        if len(builder.parse_failures) > 5:
+            console.print(f"      [dim]… and {len(builder.parse_failures) - 5} more[/dim]")
 
     if graph.languages:
         console.print(f"    Languages: [cyan]{', '.join(graph.languages)}[/cyan]")

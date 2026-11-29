@@ -18,6 +18,7 @@ The builder is also called by the file watcher for incremental updates:
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,6 +32,8 @@ from codemind.parser.registry import ParserRegistry
 
 if TYPE_CHECKING:
     from codemind.ai.enricher import EnrichmentResult
+
+logger = logging.getLogger(__name__)
 
 # Framework detection: dependency artifact substring → framework name
 _FRAMEWORK_SIGNALS: list[tuple[str, str]] = [
@@ -57,6 +60,8 @@ class GraphBuilder:
     def __init__(self) -> None:
         self._registry = ParserRegistry()
         self._store = GraphStore()
+        # (relative path, error) for every file the last build() could not parse
+        self.parse_failures: list[tuple[str, str]] = []
 
     @property
     def supported_extensions(self) -> list[str]:
@@ -97,6 +102,7 @@ class GraphBuilder:
         graph = CodeGraph.empty(project_name or project_root.name)
 
         # Step 1: collect all ParseResults
+        self.parse_failures = []
         results: list[ParseResult] = []
         for path in _walk(project_root, exclude):
             if self._registry.can_parse(path):
@@ -104,8 +110,10 @@ class GraphBuilder:
                     pr = self._registry.parse(path, project_root)
                     if pr:
                         results.append(pr)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    rel = path.relative_to(project_root).as_posix()
+                    self.parse_failures.append((rel, f"{type(exc).__name__}: {exc}"))
+                    logger.warning("Could not parse %s: %s", rel, exc)
 
         # Step 2: add all nodes first (builds the known-name set)
         for pr in results:
@@ -220,7 +228,8 @@ class GraphBuilder:
 
         try:
             pr = self._registry.parse(changed_file, project_root)
-        except Exception:
+        except Exception as exc:
+            logger.warning("Could not parse %s: %s — its nodes were removed", file_rel, exc)
             self._store.save(graph, codemind_dir)
             return graph
 
@@ -301,7 +310,9 @@ def _run_stack_discovery(
             )
             progress(f"stack discovery: {lang_list} found, analysing…")
         return learner.discover(project_root, graph, supported_extensions, rule_cache)
-    except Exception:
+    except Exception as exc:
+        logger.warning("AI stack discovery failed: %s", exc)
+        progress(f"note: AI stack discovery failed ({type(exc).__name__}: {exc})")
         return []
 
 
@@ -337,7 +348,9 @@ def _run_ai_enrichment(
         rule_cache = RuleCache()
         enricher = AIEnricher()
         return enricher.enrich(gaps, graph, project_root, rule_cache)
-    except Exception:
+    except Exception as exc:
+        logger.warning("AI enrichment failed: %s", exc)
+        progress(f"note: AI enrichment failed ({type(exc).__name__}: {exc})")
         return None
 
 
@@ -409,10 +422,10 @@ def _reenrich_cross_layer(graph: CodeGraph, project_root: Path) -> None:
         enrich_graph_with_api_calls(graph, project_root)
         create_cross_layer_edges(graph)
         route_first_link(graph, project_root)
-    except Exception:
+    except Exception as exc:
         # Never let router enrichment crash an incremental rebuild — the parser
         # edges are already applied; cross-layer links catch up on next save/scan.
-        pass
+        logger.warning("Cross-layer re-link failed: %s", exc)
 
 
 def _detect_frameworks(project_root: Path) -> list[str]:
