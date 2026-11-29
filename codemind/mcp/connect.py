@@ -70,14 +70,18 @@ class ConnectResult:
 # ── Executable discovery ──────────────────────────────────────────────────────
 
 def _codemind_exe() -> str:
-    """Absolute path to the codemind CLI in the active Python environment.
+    """Absolute path to the codemind CLI that AI tools should launch.
 
-    Checks the interpreter's bin/ directory first (most reliable in venvs
-    and pyenv environments), then falls back to shutil.which.
+    A standalone build returns itself. Otherwise checks the interpreter's bin/ directory
+    first (most reliable in venvs and pyenv environments), then falls back to shutil.which.
     """
-    candidate = Path(sys.executable).parent / "codemind"
-    if candidate.exists():
-        return str(candidate)
+    if getattr(sys, "frozen", False):
+        # Standalone build (npm, install script, plugin download): the program is the executable.
+        return sys.executable
+    for name in ("codemind", "codemind.exe"):
+        candidate = Path(sys.executable).parent / name
+        if candidate.exists():
+            return str(candidate)
     found = shutil.which("codemind")
     return found or "codemind"
 

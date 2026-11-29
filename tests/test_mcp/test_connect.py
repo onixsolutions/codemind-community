@@ -52,6 +52,12 @@ class TestCodemindExe:
             result = _codemind_exe()
         assert result == str(fake_exe)
 
+    def test_standalone_build_returns_itself(self, tmp_path: Path):
+        """The no-Python build has no interpreter; AI tools must launch the program itself."""
+        program = tmp_path / "codemind" / "codemind.exe"
+        with patch.object(sys, "executable", str(program)), patch.object(sys, "frozen", True, create=True):
+            assert _codemind_exe() == str(program)
+
 
 # ═══════════════════════════════════════════════════════
 # _mcp_entry / _merge_entry

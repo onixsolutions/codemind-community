@@ -1,6 +1,7 @@
-name: Publish to PyPI
+name: Release
 
-# Runs when a version tag is pushed: git tag v0.2.1 && git push origin v0.2.1
+# Runs when a version tag is pushed: git tag v0.4.0 && git push origin v0.4.0
+# Publishes to PyPI, attaches the standalone programs to the GitHub Release, and publishes to npm.
 on:
   push:
     tags:
@@ -18,9 +19,13 @@ jobs:
       - run: pip install -e ".[all]" pytest pytest-cov
       - run: pytest tests/ -x -q --tb=short
 
+  binaries:
+    name: Standalone programs
+    uses: ./.github/workflows/binaries.yml
+
   publish:
     name: Build and publish
-    needs: test
+    needs: [test, binaries]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -38,6 +43,18 @@ jobs:
           test "v$version" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} != package version $version"; exit 1; }
       - run: python -m build
       - uses: pypa/gh-action-pypi-publish@release/v1
+      # Kept out of dist/ so they are never uploaded to PyPI.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: codemind-*
+          path: release-assets
+          merge-multiple: true
+      - name: One checksum file for all programs
+        run: |
+          cd release-assets
+          cat codemind-*.tar.gz.sha256 > checksums.txt
+          cat checksums.txt
+          cp ../scripts/install.sh install.sh
       - uses: softprops/action-gh-release@v2
         with:
           body: |
@@ -47,8 +64,45 @@ jobs:
             pip install -U codemind-sh
             ```
 
+            No Python? `npx codemind-sh`, or download the program for your system below
+            (`curl -fsSL https://codemind.sh/install.sh | sh` does it for you on macOS and Linux).
+
             See the [CHANGELOG](https://github.com/onixsolutions/codemind-community/blob/main/CHANGELOG.md) for details.
           files: |
             dist/*.whl
             dist/*.tar.gz
+            release-assets/*
           generate_release_notes: true
+
+  npm:
+    name: Publish to npm
+    needs: publish
+    runs-on: ubuntu-latest
+    # Uses npm trusted publishing (no stored token). Until each package has this workflow
+    # registered as a trusted publisher on npmjs.com, this job fails without affecting the rest.
+    continue-on-error: true
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - run: npm install -g npm@latest
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: codemind-*
+          path: dist
+          merge-multiple: true
+      - run: python packaging/build_npm.py --require-all
+      - name: Publish the platform packages, then the launcher package
+        run: |
+          for dir in dist/npm/codemind-sh-*/ dist/npm/codemind-sh/; do
+            (cd "$dir" && npm publish --access public)
+          done
+

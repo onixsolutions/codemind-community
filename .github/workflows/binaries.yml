@@ -4,6 +4,7 @@ name: Standalone binaries
 # Runs when the packaging changes, on demand, and from the release workflow.
 on:
   push:
+    branches: ["**"]   # not on tags: the release workflow calls this itself
     paths:
       - "packaging/**"
       - "plugin/bin/**"
