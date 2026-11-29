@@ -938,7 +938,7 @@ def serve(
 
     from codemind.mcp.server import run_server
 
-    project = _get_project(path)
+    project = _project_for_serve(path)
 
     # All output goes to stderr — stdout is reserved exclusively for MCP protocol
     _err.print()
@@ -956,7 +956,44 @@ def serve(
     _err.print("  [dim]Waiting for MCP connections…[/dim]")
     _err.print()
 
-    asyncio.run(run_server(project.codemind_dir, watch=True))
+    # No .codemind/ means a project with nothing to index: serve an empty graph and
+    # write nothing (no watcher, since it would create .codemind/ on the first save).
+    asyncio.run(
+        run_server(
+            project.codemind_dir,
+            watch=project.is_initialized,
+            index_if_missing=project.is_initialized,
+        )
+    )
+
+
+def _project_for_serve(path: Path | None) -> CodemindProject:
+    """Resolve the project for ``serve``, setting it up silently if needed.
+
+    An AI tool starts ``serve`` on whatever folder the user opened, so it must work
+    without a prior ``init`` and ``scan``. A project that has source files but no
+    ``.codemind/`` gets one here: defaults only, no prompts, nothing written outside
+    ``.codemind/``, no AI-tool registration. The first scan then runs in the
+    background (see ``run_server``). A folder with no source files is left untouched.
+    """
+    if path:
+        project = CodemindProject(path.resolve())
+    else:
+        project = CodemindProject.find_project() or CodemindProject(Path.cwd())
+
+    if project.is_initialized:
+        return project
+
+    from codemind.graph.builder import GraphBuilder
+
+    if not project.root.is_dir() or not GraphBuilder().has_source_files(project.root):
+        return project
+
+    config = CodemindConfig(project_name=project.root.name)
+    config.tech_stack = _detect_tech_stack(project.root)
+    project.initialize(config)
+    _err.print(f"  [green]✓[/green] Set up CodeMind in {project.codemind_dir} — indexing…")
+    return project
 
 
 # ══════════════════════════════════════

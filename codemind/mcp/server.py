@@ -26,6 +26,9 @@ with up-to-date structural facts.
 from __future__ import annotations
 
 import logging
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -339,7 +342,29 @@ _TOOLS: list[Tool] = [
 # ── Server ─────────────────────────────────────────────────────────────────────
 
 
-def create_server(graph: CodeGraph, codemind_dir: Path) -> Server:
+@dataclass
+class IndexingState:
+    """Progress of the first scan when the server starts in an unscanned project."""
+
+    active: bool = False
+    error: str = ""
+
+    def note(self) -> str:
+        """Text to put in front of a tool result while the graph is incomplete."""
+        if self.active:
+            return (
+                "> **CodeMind is indexing this project for the first time.** The graph is "
+                "not complete yet, so results below may be empty or partial. Call the tool "
+                "again in a few seconds.\n\n"
+            )
+        if self.error:
+            return f"> **CodeMind could not index this project:** {self.error}\n\n"
+        return ""
+
+
+def create_server(
+    graph: CodeGraph, codemind_dir: Path, indexing: IndexingState | None = None
+) -> Server:
     """Build and configure the MCP server with the given graph.
 
     Both *graph* and *codemind_dir* are captured by closure. The file watcher
@@ -407,37 +432,87 @@ def create_server(graph: CodeGraph, codemind_dir: Path) -> Server:
             logger.exception("Tool %s failed: %s", name, exc)
             text = f"Tool `{name}` encountered an error: {exc}"
 
+        if indexing is not None:
+            text = indexing.note() + text
         return [TextContent(type="text", text=text)]
 
     return server
 
 
-async def run_server(codemind_dir: Path, watch: bool = True) -> None:
+def _index_in_background(
+    graph: CodeGraph,
+    project_root: Path,
+    codemind_dir: Path,
+    state: IndexingState,
+    on_done: Callable[[], None] | None = None,
+) -> threading.Thread:
+    """Scan the project on a thread and hand the result to the live *graph*."""
+    state.active = True
+
+    def work() -> None:
+        try:
+            from codemind.graph.builder import GraphBuilder
+
+            built = GraphBuilder().build_with_routing(
+                project_root, codemind_dir, project_name=project_root.name
+            )
+            graph.adopt(built)
+            logger.info("First index complete: %d nodes", len(graph.nodes))
+        except Exception as exc:
+            state.error = f"{type(exc).__name__}: {exc}"
+            logger.exception("First index failed: %s", exc)
+        finally:
+            state.active = False
+            if on_done is not None:
+                on_done()
+
+    thread = threading.Thread(target=work, name="codemind-first-index", daemon=True)
+    thread.start()
+    return thread
+
+
+async def run_server(
+    codemind_dir: Path, watch: bool = True, index_if_missing: bool = False
+) -> None:
     """Load the graph and run the MCP server over stdio.
 
     Args:
-        codemind_dir: The ``.codemind/`` directory.
-        watch:        If True, start a file watcher to keep the graph current.
+        codemind_dir:     The ``.codemind/`` directory.
+        watch:            If True, start a file watcher to keep the graph current.
+        index_if_missing: If True and there is no graph.json yet, scan the project
+                          in the background instead of serving an empty graph.
     """
     store = GraphStore()
     graph = store.load(codemind_dir)
+    project_root = codemind_dir.parent
+    state = IndexingState()
+    watchers: list[Any] = []
 
-    if graph is None:
-        # Start with an empty graph so the server still launches
-        logger.warning(
-            "graph.json not found in %s — run 'codemind scan' first.", codemind_dir
-        )
-        from codemind.core.graph import CodeGraph
-        graph = CodeGraph.empty("unknown")
-
-    watcher = None
-    if watch:
-        project_root = codemind_dir.parent
+    def start_watcher() -> None:
+        if not watch:
+            return
         from codemind.watcher.handler import CodeMindWatcher
+
         watcher = CodeMindWatcher(graph, project_root, codemind_dir)
         watcher.start()
+        watchers.append(watcher)
 
-    server = create_server(graph, codemind_dir)
+    if graph is None:
+        from codemind.core.graph import CodeGraph
+
+        graph = CodeGraph.empty(project_root.name)
+        if index_if_missing:
+            # The watcher starts once the first index has been handed over.
+            _index_in_background(graph, project_root, codemind_dir, state, start_watcher)
+        else:
+            logger.warning(
+                "graph.json not found in %s — run 'codemind scan' first.", codemind_dir
+            )
+            start_watcher()
+    else:
+        start_watcher()
+
+    server = create_server(graph, codemind_dir, state)
 
     try:
         async with stdio_server() as (read_stream, write_stream):
@@ -447,5 +522,5 @@ async def run_server(codemind_dir: Path, watch: bool = True) -> None:
                 server.create_initialization_options(),
             )
     finally:
-        if watcher:
+        for watcher in watchers:
             watcher.stop()

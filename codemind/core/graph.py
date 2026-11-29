@@ -299,6 +299,20 @@ class CodeGraph:
 
     # ── Internal ──────────────────────────────────────────────────────────────
 
+    def adopt(self, other: CodeGraph) -> None:
+        """Replace this graph's contents with *other*'s, keeping the same object.
+
+        The MCP server and the watcher hold a reference to one graph; this lets a
+        background scan hand over its result without anyone re-fetching it.
+        """
+        self.project = other.project
+        self.scanned_at = other.scanned_at
+        self.languages = list(other.languages)
+        self.frameworks = list(other.frameworks)
+        self.nodes = other.nodes
+        self.edges = other.edges
+        self._rebuild_indices()
+
     def _rebuild_indices(self) -> None:
         """Rebuild _edges_from / _edges_to from self.edges."""
         self._edges_from = {}

@@ -189,6 +189,29 @@ class GraphBuilder:
         self._store.save(graph, codemind_dir)
         return graph
 
+    def build_with_routing(
+        self,
+        project_root: Path,
+        codemind_dir: Path,
+        project_name: str = "",
+        extra_exclude: list[str] | None = None,
+    ) -> CodeGraph:
+        """Full scan plus frontend-to-backend routing, with no terminal output.
+
+        What ``codemind scan`` produces in graph.json, for callers that are not
+        a terminal (the MCP server indexing a project on first start).
+        """
+        graph = self.build(project_root, codemind_dir, project_name, extra_exclude)
+        _reenrich_cross_layer(graph, project_root)
+        self._store.save(graph, codemind_dir)
+        return graph
+
+    def has_source_files(self, project_root: Path, extra_exclude: list[str] | None = None) -> bool:
+        """True if the project holds at least one file a parser can read."""
+        exts = set(self.supported_extensions)
+        exclude = Excludes.with_extra(extra_exclude)
+        return any(path.suffix in exts for path in exclude.walk(project_root))
+
     # ── Incremental update ────────────────────────────────────────────────────
 
     def rebuild_file(
