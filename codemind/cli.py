@@ -71,6 +71,11 @@ def init(
     path: Path | None = typer.Argument(None, help="Project directory (default: current)"),
     name: str | None = typer.Option(None, "--name", "-n", help="Project name"),
     non_interactive: bool = typer.Option(False, "--yes", "-y", help="Skip prompts, use defaults"),
+    connect_tools: bool = typer.Option(
+        True, "--connect/--no-connect",
+        help="Register CodeMind with Claude Code and Cursor for this project "
+             "(writes .mcp.json / .cursor/mcp.json in the project).",
+    ),
 ) -> None:
     """Initialize CodeMind in a project directory.
 
@@ -174,9 +179,29 @@ def init(
     _build_tree(project.codemind_dir, tree, project_root)
     console.print(tree)
 
-    # ── Auto-connect AI tools ─────────────────────────────────────────────────
-    from codemind.mcp.connect import connect_all
-    _connect_results = connect_all(project_root)
+    # ── Connect AI tools (project-level files only) ───────────────────────────
+    # `init` only ever writes inside the project. Claude Desktop keeps one global
+    # config shared by every project, so it is registered only by an explicit
+    # `codemind connect --tool claude_desktop`.
+    from codemind.mcp.connect import (
+        TOOL_CLAUDE_CODE,
+        TOOL_CURSOR,
+        connect_all,
+        detected_tools,
+    )
+
+    _project_tools = [t for t in detected_tools() if t in (TOOL_CLAUDE_CODE, TOOL_CURSOR)]
+    if connect_tools and _project_tools and not non_interactive:
+        _names = " and ".join(
+            {"claude": "Claude Code", "cursor": "Cursor"}[t] for t in _project_tools
+        )
+        connect_tools = Confirm.ask(
+            f"  Register CodeMind with {_names} for this project?", default=True
+        )
+    _connect_results = (
+        connect_all(project_root, tools=_project_tools)
+        if connect_tools and _project_tools else []
+    )
     console.print()
     if _connect_results:
         for _r in _connect_results:
@@ -191,8 +216,8 @@ def init(
                 )
     else:
         console.print(
-            "  [dim]○  No AI tools detected. "
-            "Run [bold cyan]codemind connect[/bold cyan] after installing Claude Code or Cursor.[/dim]"
+            "  [dim]○  No AI tool registered. "
+            "Run [bold cyan]codemind connect[/bold cyan] any time.[/dim]"
         )
     # ── End auto-connect ──────────────────────────────────────────────────────
 
