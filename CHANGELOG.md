@@ -2,7 +2,7 @@
 
 All notable changes to CodeMind are documented here.
 
-## 0.2.1 — Unreleased
+## 0.2.1 — 2026-11-29
 
 ### Fixed
 - **`codemind serve` crashed on fresh installs.** Version 2 of the MCP SDK removed
