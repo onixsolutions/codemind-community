@@ -117,7 +117,32 @@ class Client:
             self.proc.kill()
 
 
+LOG: list[str] = []
+
+
+def say(message: str) -> None:
+    """Print a result line and remember it for the CI annotation."""
+    print(message, flush=True)
+    LOG.append(message)
+
+
+def annotate(kind: str, text: str) -> None:
+    """On GitHub Actions, publish the results where they can be read without the full log."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        body = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"::{kind} title=smoke test {sys.platform}::{body[-3500:]}", flush=True)
+
+
 def main() -> None:
+    try:
+        run()
+    except BaseException as exc:  # noqa: BLE001 - report everything, then re-raise
+        annotate("error", "\n".join([*LOG, f"{type(exc).__name__}: {exc}"]))
+        raise
+    annotate("notice", "\n".join(LOG))
+
+
+def run() -> None:
     exe = str(Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
@@ -139,26 +164,26 @@ def main() -> None:
         t0 = time.time()
         out = subprocess.run([exe, "--version"], capture_output=True, encoding="utf-8", env=env)
         assert out.returncode == 0 and "CodeMind" in out.stdout, out.stdout + out.stderr
-        print(f"version: {out.stdout.strip()}  (first run {time.time() - t0:.2f}s)")
+        say(f"version: {out.stdout.strip()}  (first run {time.time() - t0:.2f}s)")
 
         client = Client(exe, project, env)
-        print(f"first serve start: initialize after {client.initialize():.2f}s")
+        say(f"first serve start: initialize after {client.initialize():.2f}s")
         tools = client.request("tools/list")["result"]["tools"]
         assert len(tools) == 11, f"expected 11 tools, got {len(tools)}"
 
         trace = client.wait_for("OfferController", "trace_request", path="/api/offers")
         assert "OffersService" in trace, f"FAIL: no cross-layer link in:\n{trace}"
-        print("java + typescript + cross-layer: ok")
+        say("java + typescript + cross-layer: ok")
         client.wait_for("Ledger", "get_connections", component="Billing")
-        print("python: ok")
+        say("python: ok")
 
         (java / "LateArrivalService.java").write_text(JAVA_NEW, encoding="utf-8")
         client.wait_for("OfferService", "get_connections", timeout=30, component="LateArrivalService")
-        print("live update while serving (file watcher): ok")
+        say("live update while serving (file watcher): ok")
         client.close()
 
         client = Client(exe, project, env)
-        print(f"second serve start: initialize after {client.initialize():.2f}s")
+        say(f"second serve start: initialize after {client.initialize():.2f}s")
         client.close()
 
         out = subprocess.run(
@@ -168,7 +193,7 @@ def main() -> None:
         assert out.returncode == 0 and "SmokeCheck" in out.stdout, (
             f"FAIL: scaffold --dry-run\n{out.stdout}\n{out.stderr}"
         )
-        print("scaffold templates: ok")
+        say("scaffold templates: ok")
 
         out = subprocess.run(
             [exe, "review"],
@@ -176,8 +201,8 @@ def main() -> None:
         )
         text = out.stdout + out.stderr
         assert "Traceback" not in text and "ModuleNotFoundError" not in text, f"FAIL: review\n{text}"
-        print("ai command without a key fails cleanly: ok")
-    print("SMOKE TEST PASSED")
+        say("ai command without a key fails cleanly: ok")
+    say("SMOKE TEST PASSED")
 
 
 if __name__ == "__main__":
