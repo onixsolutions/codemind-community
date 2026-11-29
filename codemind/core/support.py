@@ -1,19 +1,30 @@
-"""Tiny global CLI state — one-time flags in ~/.codemind/state.json.
+"""Donation link and one-time notes.
 
-Used for things that must happen exactly once per machine, ever:
-the one-time donation note after ``init``, and the one-time optional
-email prompt. Never required for anything to work — a missing or
-corrupt file just means "no flags set".
+CodeMind is free and open source, with no license, account or server. This
+module holds the only "support the project" data there is: a donation link, the
+repository link, and a tiny local state file used to show the donation note
+exactly once per machine.
+
+Nothing here touches the network.
 """
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
-from codemind.license.license import LICENSE_DIR
+# The single place to change the donation destination.
+DONATION_URL = "https://paypal.me/alkahtam"
 
-STATE_FILE = LICENSE_DIR / "state.json"
+DONATION_MESSAGE = (
+    "CodeMind is free and open source. "
+    "If it saves you time, you can buy me a coffee."
+)
+
+GITHUB_REPO_URL = "https://github.com/onixsolutions/codemind-community"
+
+STATE_FILE = Path.home() / ".codemind" / "state.json"
 
 
 def load_state() -> dict[str, Any]:

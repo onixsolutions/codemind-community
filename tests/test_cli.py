@@ -18,39 +18,8 @@ from codemind.core.graph import (
     GraphNode,
 )
 from codemind.core.project import CodemindProject
-from codemind.license.license import FREE_FEATURES, LicenseState
 
 runner = CliRunner()
-
-
-def _make_free_license() -> LicenseState:
-    """A fresh free install identity (CodeMind is free — nothing to enforce)."""
-    return LicenseState(
-        license_key="CM-TEST-FREE-0000-0000",
-        features=list(FREE_FEATURES),
-    )
-
-
-def _patch_license_allowed():
-    """Isolate init tests from the real ~/.codemind/license.yml and the network."""
-    free_state = _make_free_license()
-    return patch.multiple(
-        "codemind.cli",
-        LicenseManager=MagicMock(
-            return_value=MagicMock(
-                exists=MagicMock(return_value=True),
-                load=MagicMock(return_value=free_state),
-                save=MagicMock(),
-            )
-        ),
-        LicenseClient=MagicMock(
-            return_value=MagicMock(
-                generate_trial=MagicMock(return_value=free_state),
-                validate=MagicMock(return_value=free_state),  # simulate server ok
-                register_email=MagicMock(return_value=True),
-            )
-        ),
-    )
 
 
 class TestInit:
@@ -58,55 +27,48 @@ class TestInit:
 
     def test_init_creates_codemind_dir(self, tmp_project: Path) -> None:
         """Init should create .codemind/ directory."""
-        with _patch_license_allowed():
-            result = runner.invoke(app, ["init", str(tmp_project), "--yes"])
+        result = runner.invoke(app, ["init", str(tmp_project), "--yes"])
         assert result.exit_code == 0
         assert (tmp_project / CODEMIND_DIR).exists()
 
     def test_init_creates_config(self, tmp_project: Path) -> None:
         """Init should create config.yml."""
-        with _patch_license_allowed():
-            runner.invoke(app, ["init", str(tmp_project), "--yes"])
+        runner.invoke(app, ["init", str(tmp_project), "--yes"])
         assert (tmp_project / CODEMIND_DIR / "config.yml").exists()
 
     def test_init_creates_knowledge_files(self, tmp_project: Path) -> None:
         """Init should create all knowledge markdown files."""
-        with _patch_license_allowed():
-            runner.invoke(app, ["init", str(tmp_project), "--yes"])
+        runner.invoke(app, ["init", str(tmp_project), "--yes"])
         for filename in KNOWLEDGE_FILES:
             assert (tmp_project / CODEMIND_DIR / filename).exists()
 
     def test_init_creates_subdirectories(self, tmp_project: Path) -> None:
         """Init should create modules/, templates/, tasks/ dirs."""
-        with _patch_license_allowed():
-            runner.invoke(app, ["init", str(tmp_project), "--yes"])
+        runner.invoke(app, ["init", str(tmp_project), "--yes"])
         assert (tmp_project / CODEMIND_DIR / "modules").is_dir()
         assert (tmp_project / CODEMIND_DIR / "templates").is_dir()
         assert (tmp_project / CODEMIND_DIR / "tasks").is_dir()
 
     def test_init_detects_spring_boot(self, tmp_project: Path) -> None:
         """Init should auto-detect Spring Boot from pom.xml."""
-        with _patch_license_allowed():
-            runner.invoke(app, ["init", str(tmp_project), "--yes"])
+        runner.invoke(app, ["init", str(tmp_project), "--yes"])
         config = CodemindConfig.load(tmp_project / CODEMIND_DIR / "config.yml")
         assert config.tech_stack.backend_framework == "spring-boot"
 
-    def test_init_offline_is_safe(self, tmp_project: Path, tmp_path: Path, monkeypatch) -> None:
-        """init must succeed with the license server unreachable (BLOCK-1)."""
-        from codemind.license.license import LicenseManager as RealManager
-
-        monkeypatch.setenv("CODEMIND_LICENSE_SERVER", "http://127.0.0.1:9")
-        mgr = RealManager(tmp_path / "license.yml")
-        with patch("codemind.cli.LicenseManager", return_value=mgr):
-            result = runner.invoke(app, ["init", str(tmp_project), "--yes"])
+    def test_init_writes_nothing_outside_the_project_and_state(
+        self, tmp_project: Path
+    ) -> None:
+        """init needs no account, key or server; the socket guard proves no network."""
+        result = runner.invoke(app, ["init", str(tmp_project), "--yes"])
         assert result.exit_code == 0
-        assert (tmp_project / CODEMIND_DIR).exists()          # no rollback
-        assert mgr.load().license_key.startswith("CM-")       # local identity created
+        assert "Install key" not in result.stdout
+        assert "Email" not in result.stdout
+        config_text = (tmp_project / CODEMIND_DIR / "config.yml").read_text(encoding="utf-8")
+        assert "id:" not in config_text
 
     def test_init_with_name(self, tmp_project: Path) -> None:
         """Init with --name should set project name."""
-        with _patch_license_allowed():
-            runner.invoke(app, ["init", str(tmp_project), "--yes", "--name", "My Project"])
+        runner.invoke(app, ["init", str(tmp_project), "--yes", "--name", "My Project"])
         config = CodemindConfig.load(tmp_project / CODEMIND_DIR / "config.yml")
         assert config.project_name == "My Project"
 
@@ -239,8 +201,7 @@ class TestDetectTechStack:
 
     def test_init_yes_applies_detection(self, nested_project: Path) -> None:
         """codemind init --yes should auto-detect and save tech stack."""
-        with _patch_license_allowed():
-            result = runner.invoke(app, ["init", str(nested_project), "--yes"])
+        result = runner.invoke(app, ["init", str(nested_project), "--yes"])
         assert result.exit_code == 0
 
         from codemind.core.config import CodemindConfig
@@ -855,36 +816,14 @@ class TestWatch:
 class TestSupportCommand:
     """codemind support — the discoverable home for the donation ask."""
 
-    def test_support_works_offline_with_paypal_url(self) -> None:
-        """No cache + unreachable server → bundled default still renders."""
-        from codemind.license.pricing import DEFAULT_DONATION_URL
+    def test_support_shows_donation_and_repo_links(self) -> None:
+        from codemind.core.support import DONATION_URL, GITHUB_REPO_URL
 
         result = runner.invoke(app, ["support"])
         assert result.exit_code == 0
-        assert "paypal.me" in result.stdout
-        assert DEFAULT_DONATION_URL.split("/")[-1] in result.stdout
-        assert "github.com" in result.stdout
+        assert DONATION_URL in result.stdout
+        assert GITHUB_REPO_URL in result.stdout
         assert "star" in result.stdout.lower()
-
-    def test_support_renders_freemium_from_cached_config(self) -> None:
-        """mode=freemium + paid.enabled → paid offer rendered, no code change."""
-        from codemind.license.pricing import save_cache
-
-        save_cache(
-            {
-                "mode": "freemium",
-                "donation": {"enabled": True, "url": "https://paypal.me/x", "message": "m"},
-                "paid": {
-                    "enabled": True,
-                    "price_display": "$10/mo",
-                    "checkout_url": "https://buy.example/pro",
-                },
-                "config_version": 2,
-            }
-        )
-        result = runner.invoke(app, ["support"])
-        assert result.exit_code == 0
-        assert "$10/mo" in result.stdout
 
 
 class TestDonationTouchpoints:
@@ -892,8 +831,7 @@ class TestDonationTouchpoints:
 
     def test_init_donation_note_shown_once_ever(self, tmp_project: Path, tmp_path: Path) -> None:
         """First init prints the warm note; any later init never repeats it."""
-        with _patch_license_allowed():
-            first = runner.invoke(app, ["init", str(tmp_project), "--yes"])
+        first = runner.invoke(app, ["init", str(tmp_project), "--yes"])
         assert first.exit_code == 0
         assert "paypal.me" in first.stdout
         assert "codemind support" in first.stdout
@@ -901,16 +839,14 @@ class TestDonationTouchpoints:
         # A different project, same machine — global flag suppresses the note.
         second_dir = tmp_path / "second-project"
         second_dir.mkdir()
-        with _patch_license_allowed():
-            second = runner.invoke(app, ["init", str(second_dir), "--yes"])
+        second = runner.invoke(app, ["init", str(second_dir), "--yes"])
         assert second.exit_code == 0
         assert "paypal.me" not in second.stdout
 
     def test_init_donation_note_sets_state_flag(self, tmp_project: Path) -> None:
-        from codemind.license.state import get_flag
+        from codemind.core.support import get_flag
 
-        with _patch_license_allowed():
-            runner.invoke(app, ["init", str(tmp_project), "--yes"])
+        runner.invoke(app, ["init", str(tmp_project), "--yes"])
         assert get_flag("donation_note_shown") is True
 
     def test_status_shows_support_footer(self, initialized_project: CodemindProject) -> None:
@@ -922,61 +858,5 @@ class TestDonationTouchpoints:
 
     def test_scan_output_has_no_donation_ask(self, initialized_project: CodemindProject) -> None:
         """No per-command hints: scan must not carry the donation ask."""
-        with _patch_license_allowed():
-            result = runner.invoke(app, ["scan", str(initialized_project.root)])
+        result = runner.invoke(app, ["scan", str(initialized_project.root)])
         assert "paypal.me" not in result.stdout
-
-
-class TestScanEmailAskedOnce:
-    """The optional email backfill asks once ever — a skip is final."""
-
-    def _state(self) -> LicenseState:
-        return LicenseState(license_key="CM-TEST-FREE-0000-0000", email="")
-
-    def test_backfill_prompts_then_never_again(self, monkeypatch) -> None:
-        import sys
-
-        from codemind.cli import _maybe_backfill_email
-
-        fake_stdin = MagicMock()
-        fake_stdin.isatty.return_value = True
-        monkeypatch.setattr(sys, "stdin", fake_stdin)
-
-        with patch("codemind.cli._ask_optional_email", return_value="") as ask:
-            _maybe_backfill_email(self._state(), MagicMock())
-            assert ask.call_count == 1  # user pressed Enter to skip
-            _maybe_backfill_email(self._state(), MagicMock())
-            assert ask.call_count == 1  # skip is remembered — never re-asks
-
-    def test_backfill_never_prompts_without_tty(self, monkeypatch) -> None:
-        """Pipes/CI must never block on a prompt."""
-        import sys
-
-        from codemind.cli import _maybe_backfill_email
-
-        fake_stdin = MagicMock()
-        fake_stdin.isatty.return_value = False
-        monkeypatch.setattr(sys, "stdin", fake_stdin)
-
-        with patch("codemind.cli._ask_optional_email") as ask:
-            _maybe_backfill_email(self._state(), MagicMock())
-        ask.assert_not_called()
-
-    def test_backfill_saves_entered_email(self, monkeypatch) -> None:
-        import sys
-
-        from codemind.cli import _maybe_backfill_email
-
-        fake_stdin = MagicMock()
-        fake_stdin.isatty.return_value = True
-        monkeypatch.setattr(sys, "stdin", fake_stdin)
-
-        state = self._state()
-        mgr = MagicMock()
-        with patch("codemind.cli._ask_optional_email", return_value="a@b.co"), \
-             patch("codemind.cli.LicenseClient") as client:
-            _maybe_backfill_email(state, mgr)
-
-        assert state.email == "a@b.co"
-        mgr.save.assert_called_once_with(state)
-        client.return_value.register_email.assert_called_once()

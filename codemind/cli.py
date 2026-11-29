@@ -15,15 +15,13 @@ from codemind import __version__
 from codemind.core.config import CodemindConfig, TechStackConfig
 from codemind.core.constants import CODEMIND_DIR
 from codemind.core.project import CodemindProject
-from codemind.license.client import LicenseClient
-from codemind.license.license import LicenseManager
-from codemind.license.pricing import (
+from codemind.core.support import (
+    DONATION_MESSAGE,
+    DONATION_URL,
     GITHUB_REPO_URL,
-    donation_info,
-    get_pricing,
-    refresh_pricing_cache,
+    get_flag,
+    set_flag,
 )
-from codemind.license.state import get_flag, set_flag
 
 if TYPE_CHECKING:
     from codemind.core.graph import CodeGraph
@@ -40,70 +38,12 @@ console = Console()
 _err = Console(stderr=True)
 
 
-def _ask_optional_email(prompt_label: str) -> str:
-    """Prompt for an optional email. Enter skips; light validation if entered."""
-    while True:
-        entered = Prompt.ask(prompt_label, default="").strip().lower()
-        if not entered:
-            return ""
-        if "@" in entered and "." in entered.split("@")[-1]:
-            return entered
-        console.print("  [yellow]⚠[/yellow]  That doesn't look like an email — "
-                      "try again or press Enter to skip.")
-
-
-def _render_support_line(pricing: dict) -> str:
-    """One warm line from the pricing config — donation today, freemium-aware.
-
-    Renders whatever the server config says: donation mode shows the donation
-    URL; a future ``mode: freemium`` with ``paid.enabled`` shows the paid
-    offer instead — no CLI release needed to flip.
-    """
-    paid = pricing.get("paid") or {}
-    if pricing.get("mode") == "freemium" and paid.get("enabled"):
-        price = paid.get("price_display") or ""
-        checkout = paid.get("checkout_url") or ""
-        parts = [p for p in (price, checkout) if p]
-        if parts:
-            return (
-                f"  [red]♥[/red] CodeMind Pro: [cyan]{' · '.join(parts)}[/cyan]"
-            )
-    donation = pricing.get("donation") or {}
-    if donation.get("enabled") is False:
-        return ""
-    url, _ = donation_info(pricing)
-    return f"  [red]♥[/red] CodeMind is free & open source. If it helps: [cyan]{url}[/cyan]"
-
-
-def _maybe_backfill_email(lic_state, lic_mgr: LicenseManager) -> None:
-    """Ask once — ever — for an optional recovery email during scan.
-
-    Legacy installs may have a key but no email. We ask a single time, only
-    on an interactive terminal (never blocks pipes/CI), and persist an
-    ``email_prompted`` flag in ~/.codemind/state.json so a skip is final.
-    """
-    import sys as _sys
-
-    if not lic_state.license_key or lic_state.email:
-        return
-    if not _sys.stdin.isatty():
-        return
-    if get_flag("email_prompted"):
-        return
-
-    console.print()
-    console.print(
-        "  [dim]◆  Optional: add an email to recover your install key if you "
-        "reinstall. Press Enter to skip.[/dim]"
+def _support_line() -> str:
+    """The one warm donation line shown after the first-ever ``init``."""
+    return (
+        "  [red]♥[/red] CodeMind is free & open source. "
+        f"If it helps: [cyan]{DONATION_URL}[/cyan]"
     )
-    email = _ask_optional_email("  [bold]Email address[/bold] [dim](optional)[/dim]")
-    set_flag("email_prompted")
-    if email:
-        LicenseClient().register_email(lic_state.license_key, email)
-        lic_state.email = email
-        lic_mgr.save(lic_state)
-        console.print(f"  [green]✓[/green]  Email registered: [dim]{email}[/dim]")
-        console.print()
 
 
 def version_callback(value: bool) -> None:
@@ -138,45 +78,6 @@ def init(
     """
     project_root = (path or Path.cwd()).resolve()
 
-    # ── Server-driven pricing config — best-effort refresh, never blocks ──────
-    import threading as _threading
-    _pricing_thread = _threading.Thread(target=refresh_pricing_cache, daemon=True)
-    _pricing_thread.start()
-
-    # ── Install identity (free — never blocks) ─────────────────────────────────
-    _lic_mgr = LicenseManager()
-    if not _lic_mgr.exists():
-        # First run — optional email, then create an anonymous install identity.
-        # Server registration is best-effort; offline works out of the box.
-        console.print()
-        console.print("  [cyan]◆[/cyan]  First run — setting up your free CodeMind install.")
-        console.print()
-        _email = ""
-        if not non_interactive:
-            console.print(
-                "  [dim]Email is optional — used only to recover your install key. "
-                "Press Enter to skip.[/dim]"
-            )
-            console.print()
-            _email = _ask_optional_email("  [bold]Email address[/bold] [dim](optional)[/dim]")
-            set_flag("email_prompted")  # asked once — scan never re-asks
-        trial_state = LicenseClient().generate_trial(email=_email)
-        trial_state.email = _email
-        _lic_mgr.save(trial_state)
-        console.print()
-        console.print(
-            f"  [green]✓[/green]  Install key: [bold]{trial_state.license_key}[/bold]"
-        )
-        if _email:
-            console.print(f"  [green]✓[/green]  Email registered: [dim]{_email}[/dim]")
-        console.print("  [dim]CodeMind is free. No account, no credit card, works offline.[/dim]")
-
-    _lic_state = _lic_mgr.load()
-
-    # Load project_id if project already exists (reinit case)
-    _existing_project = CodemindProject(project_root)
-    _project_id = _existing_project.config.project_id if _existing_project.is_initialized else ""
-    # ── End install identity ───────────────────────────────────────────────────
 
     # Check if already initialized
     if (project_root / CODEMIND_DIR).exists():
@@ -261,23 +162,7 @@ def init(
 
     # ── Initialize ──
     project = CodemindProject(project_root)
-    # Preserve existing project_id on reinit — changing it would break Class A status
-    if _project_id:
-        config.project_id = _project_id
     project.initialize(config)
-
-    # ── Best-effort server registration (never blocks, never rolls back) ───────
-    if project.config.project_id and _lic_state.license_key:
-        try:
-            updated = LicenseClient().validate(
-                _lic_state.license_key, project.config.project_id
-            )
-            if updated:
-                if _lic_state.email and not updated.email:
-                    updated.email = _lic_state.email
-                _lic_mgr.save(updated)
-        except Exception:
-            pass  # offline is a first-class citizen — nothing to do
 
     # ── Show result ──
     console.print()
@@ -319,15 +204,12 @@ def init(
 
     # ── One-time donation note — shown once ever, across all projects ─────────
     if not get_flag("donation_note_shown"):
-        _pricing_thread.join(timeout=2.0)  # give the fetch a moment; cache/default otherwise
-        _support_line = _render_support_line(get_pricing())
-        if _support_line:
-            console.print(_support_line)
-            console.print(
-                "     [dim](run 'codemind support' anytime — this won't be shown again)[/dim]"
-            )
-            console.print()
-            set_flag("donation_note_shown")
+        console.print(_support_line())
+        console.print(
+            "     [dim](run 'codemind support' anytime — this won't be shown again)[/dim]"
+        )
+        console.print()
+        set_flag("donation_note_shown")
 
 
 # ══════════════════════════════════════
@@ -442,27 +324,14 @@ def status(
 @app.command()
 def support() -> None:
     """Support CodeMind — it's free & open source, and donations keep it that way."""
-    pricing = get_pricing()  # cache → bundled default; never needs network
-    url, message = donation_info(pricing)
-
     lines = [
         "[bold]Thank you for using CodeMind![/bold]",
         "",
-        f"[dim]{message}[/dim]",
+        f"[dim]{DONATION_MESSAGE}[/dim]",
         "",
-        f"  [red]♥[/red] Donate:  [cyan]{url}[/cyan]",
+        f"  [red]♥[/red] Donate:  [cyan]{DONATION_URL}[/cyan]",
         f"  [yellow]★[/yellow] GitHub:  [cyan]{GITHUB_REPO_URL}[/cyan]",
     ]
-
-    # Future-proof: if the server ever flips to freemium, render the paid offer
-    # from the same config — no CLI release needed.
-    paid = pricing.get("paid") or {}
-    if pricing.get("mode") == "freemium" and paid.get("enabled"):
-        price = paid.get("price_display") or ""
-        checkout = paid.get("checkout_url") or ""
-        offer = " · ".join(p for p in (price, checkout) if p)
-        if offer:
-            lines.append(f"  [green]◆[/green] Pro:     [cyan]{offer}[/cyan]")
 
     lines += [
         "",
@@ -503,31 +372,6 @@ def scan(
     from codemind.graph.builder import GraphBuilder
 
     project = _get_project(path)
-
-    # ── Install identity — free, never blocks scan ──────────────────────────────
-    _lic_mgr = LicenseManager()
-    _lic_state = _lic_mgr.load()
-    _project_id = project.config.project_id
-
-    # Optional email backfill (legacy installs) — asked once ever, never blocks
-    _maybe_backfill_email(_lic_state, _lic_mgr)
-
-    # ── Background registration — best-effort, fire-and-forget ─────────────────
-    if _lic_state.license_key and _project_id:
-        import threading
-        _scan_email_for_bg = _lic_state.email
-        def _bg_register() -> None:
-            try:
-                updated = LicenseClient().validate(_lic_state.license_key, _project_id)
-                if updated:
-                    if _scan_email_for_bg and not updated.email:
-                        updated.email = _scan_email_for_bg
-                    LicenseManager().save(updated)
-                refresh_pricing_cache()  # opportunistic — keeps pricing.json fresh
-            except Exception:
-                pass
-        threading.Thread(target=_bg_register, daemon=True).start()
-    # ── End install identity ────────────────────────────────────────────────────
 
     console.print()
     console.print(

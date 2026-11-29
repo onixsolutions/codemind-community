@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -128,7 +127,6 @@ class CodemindConfig:
     project_name: str = ""
     project_description: str = ""
     project_version: str = "1.0.0"
-    project_id: str = ""      # UUID — identifies this project for Hotel Key licensing
     tech_stack: TechStackConfig = field(default_factory=TechStackConfig)
     structure: StructureConfig = field(default_factory=StructureConfig)
     conventions: ConventionsConfig = field(default_factory=ConventionsConfig)
@@ -138,15 +136,11 @@ class CodemindConfig:
 
     def save(self, path: Path) -> None:
         """Save configuration to YAML file."""
-        # Auto-generate project_id on first save (needed for Hotel Key licensing)
-        if not self.project_id:
-            self.project_id = str(uuid.uuid4())
         data: dict[str, Any] = {
             "project": {
                 "name": self.project_name,
                 "description": self.project_description,
                 "version": self.project_version,
-                "id": self.project_id,
             },
             "tech_stack": self.tech_stack.to_dict(),
             "conventions": asdict(self.conventions),
@@ -174,7 +168,6 @@ class CodemindConfig:
             config.project_name = project.get("name", "")
             config.project_description = project.get("description", "")
             config.project_version = project.get("version", "1.0.0")
-            config.project_id = project.get("id", "")
 
         if tech := data.get("tech_stack"):
             config.tech_stack = TechStackConfig.from_dict(tech)

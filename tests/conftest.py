@@ -7,22 +7,32 @@ import pytest
 from codemind.core.config import CodemindConfig
 from codemind.core.project import CodemindProject
 
+_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
 
 @pytest.fixture(autouse=True)
 def _isolate_global_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Keep tests away from the real ~/.codemind and the real license server.
+    """Keep tests away from the real ~/.codemind and off the network.
 
-    - state.json / pricing.json are redirected into the test's tmp dir.
-    - CODEMIND_LICENSE_SERVER points at an unroutable port so any unmocked
-      network call fails instantly (tests must never make real API calls).
+    - state.json is redirected into the test's tmp dir.
+    - Any attempt to open a non-loopback socket fails the test. CodeMind makes
+      no network calls except AI calls the user asks for, and tests mock those.
     """
-    import codemind.license.pricing as pricing_mod
-    import codemind.license.state as state_mod
+    import socket
 
-    fake_home = tmp_path / "codemind-home"
-    monkeypatch.setattr(state_mod, "STATE_FILE", fake_home / "state.json")
-    monkeypatch.setattr(pricing_mod, "PRICING_CACHE_FILE", fake_home / "pricing.json")
-    monkeypatch.setenv("CODEMIND_LICENSE_SERVER", "http://127.0.0.1:9")
+    import codemind.core.support as support_mod
+
+    monkeypatch.setattr(support_mod, "STATE_FILE", tmp_path / "codemind-home" / "state.json")
+
+    real_connect = socket.socket.connect
+
+    def guarded_connect(self, address, *args, **kwargs):
+        host = address[0] if isinstance(address, tuple) else None
+        if host is not None and host not in _LOOPBACK:
+            raise AssertionError(f"Test tried to open a network connection to {address!r}")
+        return real_connect(self, address, *args, **kwargs)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     yield
 
 
