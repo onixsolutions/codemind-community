@@ -66,6 +66,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: npm packages end to end (pack, install, run)
+        shell: bash
+        run: |
+          sudo chown -R "$(id -u)" dist 2>/dev/null || true
+          python packaging/npm_e2e.py
       - name: Install Claude Code (no login needed for the connection check)
         run: npm install -g @anthropic-ai/claude-code
       - name: Remove the pip-installed CodeMind so only the download can serve
