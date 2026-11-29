@@ -10,7 +10,7 @@ const TARGETS = {
   "darwin-x64": "codemind-sh-darwin-x64",
   "linux-arm64": "codemind-sh-linux-arm64",
   "linux-x64": "codemind-sh-linux-x64",
-  "win32-x64": "codemind-sh-win32-x64",
+  "win32-x64": "@onixsolutions/codemind-sh-win32-x64",
 };
 
 function binaryPath() {

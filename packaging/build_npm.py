@@ -30,6 +30,13 @@ TARGETS = {
     "windows-x64": ("win32", "x64"),
 }
 
+# npm's spam filter refused the unscoped Windows name, so that one lives under our scope.
+NAMES = {("win32", "x64"): "@onixsolutions/codemind-sh-win32-x64"}
+
+
+def package_name(os_name: str, cpu: str) -> str:
+    return NAMES.get((os_name, cpu), f"{MAIN}-{os_name}-{cpu}")
+
 
 def version() -> str:
     sys.path.insert(0, str(ROOT))
@@ -61,8 +68,8 @@ def build(require_all: bool) -> list[Path]:
             if require_all:
                 raise SystemExit(f"Missing {archive.name}")
             continue
-        name = f"{MAIN}-{os_name}-{cpu}"
-        pkg_dir = OUT / name
+        name = package_name(os_name, cpu)
+        pkg_dir = OUT / f"{MAIN}-{os_name}-{cpu}"
         pkg_dir.mkdir(parents=True)
         with tarfile.open(archive) as tar:
             tar.extractall(pkg_dir, filter="tar") if hasattr(tarfile, "tar_filter") else tar.extractall(pkg_dir)
@@ -83,12 +90,12 @@ def build(require_all: bool) -> list[Path]:
         "bin": {"codemind": "bin/codemind.js", "codemind-sh": "bin/codemind.js"},
         "files": ["bin"],
         "engines": {"node": ">=18"},
-        "optionalDependencies": {f"{MAIN}-{o}-{c}": ver for o, c in TARGETS.values()},
+        "optionalDependencies": {package_name(o, c): ver for o, c in TARGETS.values()},
     })
     (main_dir / "package.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
     print(f"npm packages for {ver} in {OUT}: {', '.join([*built, MAIN])}")
-    return [OUT / n for n in [*built, MAIN]]
+    return [OUT / f"{MAIN}-{o}-{c}" for o, c in TARGETS.values() if package_name(o, c) in built] + [main_dir]
 
 
 if __name__ == "__main__":
