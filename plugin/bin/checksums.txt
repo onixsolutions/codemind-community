@@ -1,0 +1,5 @@
+c3c42e88dfbdb20b706badd96fa4c1aee8bd85762e8f6eb5474f36b6a358924f  codemind-0.4.0-linux-arm64.tar.gz
+767d167a794a9940fb21734b32598c5e65078725017af9781ef809a78cf4be2f  codemind-0.4.0-linux-x64.tar.gz
+9051f74e914594a458885ce185e90581fac4ef17bbcfc4c530316e6d74cfb83d  codemind-0.4.0-macos-arm64.tar.gz
+d1e5c6d43177eaa34efc45171ff395b2ae8fb767cff9f25f9b02850d559da929  codemind-0.4.0-macos-x64.tar.gz
+b033d57a9ad55c5a808d3489cd41fde4207ca707fe04bd6ea89d439dd035a98b  codemind-0.4.0-windows-x64.tar.gz

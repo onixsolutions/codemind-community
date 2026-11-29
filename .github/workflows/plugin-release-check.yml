@@ -1,0 +1,47 @@
+name: Plugin against the release
+
+# The committed plugin, exactly as users get it, must download its program from the real
+# GitHub Release, verify it and connect. Runs whenever the plugin changes.
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "plugin/**"
+      - ".claude-plugin/**"
+      - "packaging/plugin_e2e.py"
+      - ".github/workflows/plugin-release-check.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: plugin-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Download, verify, connect, reuse
+        shell: bash
+        run: python packaging/plugin_e2e.py --released
+      - name: The same on Windows without Git Bash
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Rename-Item "C:\Program Files\Git" "Git.off"
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "(?i)\\git|msys|mingw" }) -join ";"
+          if (Get-Command sh -ErrorAction SilentlyContinue) { throw "sh is still on PATH" }
+          python packaging/plugin_e2e.py --released

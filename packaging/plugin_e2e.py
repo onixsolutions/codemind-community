@@ -1,6 +1,7 @@
 """End-to-end check of the Claude Code plugin with a freshly built standalone archive.
 
     python packaging/plugin_e2e.py dist/codemind-<version>-<target>.tar.gz [--allow-slow-first]
+    python packaging/plugin_e2e.py --released [--allow-slow-first]   # committed plugin, real release
 
 Needs the `claude` command (Claude Code) on PATH; no login is required. It serves the archive
 from a local web server, installs the plugin from this checkout into a temporary Claude Code
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import json
 import http.server
 import os
 import re
@@ -49,8 +51,14 @@ def launcher_output(market: Path, project: Path, env: dict[str, str]) -> str:
 
 
 def main() -> None:
-    archive = Path(sys.argv[1]).resolve()
-    version = archive.name.split("-")[1]
+    released = "--released" in sys.argv
+    if released:
+        # The committed plugin, untouched, against the real release it points at.
+        archive = None
+        version = json.loads((ROOT / "plugin" / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    else:
+        archive = Path(sys.argv[1]).resolve()
+        version = archive.name.split("-")[1]
     claude = shutil.which("claude")
     if not claude:
         raise SystemExit("claude is not on PATH")
@@ -61,7 +69,8 @@ def main() -> None:
         root = Path(tmp).resolve()
         served = root / "releases" / f"v{version}"
         served.mkdir(parents=True)
-        shutil.copy(archive, served / archive.name)
+        if archive:
+            shutil.copy(archive, served / archive.name)
         handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root / "releases"))
         handler.log_message = lambda *args: None  # type: ignore[method-assign]
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -71,25 +80,25 @@ def main() -> None:
         market = root / "market place"
         shutil.copytree(ROOT / ".claude-plugin", market / ".claude-plugin")
         shutil.copytree(ROOT / "plugin", market / "plugin")
-        # The committed plugin points at the last published release; test the one just built.
-        for launcher, pattern in (("codemind-mcp", r'^VERSION="[\d.]+"'), ("codemind-mcp.ps1", r'^\$Version = "[\d.]+"')):
-            path = market / "plugin" / "bin" / launcher
-            text = path.read_text(encoding="utf-8")
-            new = re.sub(pattern, lambda m: re.sub(r"[\d.]+", version, m.group(0)), text, count=1, flags=re.M)
-            assert new != text or version in text, f"could not set the version in {launcher}"
-            path.write_bytes(new.encode("utf-8"))
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        (market / "plugin" / "bin" / "checksums.txt").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+        if archive:
+            # The committed plugin points at the last published release; test the one just built.
+            for launcher, pattern in (("codemind-mcp", r'^VERSION="[\d.]+"'), ("codemind-mcp.ps1", r'^\$Version = "[\d.]+"')):
+                path = market / "plugin" / "bin" / launcher
+                text = path.read_text(encoding="utf-8")
+                new = re.sub(pattern, lambda m: re.sub(r"[\d.]+", version, m.group(0)), text, count=1, flags=re.M)
+                assert new != text or version in text, f"could not set the version in {launcher}"
+                path.write_bytes(new.encode("utf-8"))
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            (market / "plugin" / "bin" / "checksums.txt").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
 
         project = root / "my project"
         project.mkdir()
         (project / "a.py").write_text("class A:\n    pass\n", encoding="utf-8")
 
-        env = dict(
-            os.environ,
-            CLAUDE_CONFIG_DIR=str(root / "claude config"),
-            CODEMIND_RELEASE_URL=f"http://127.0.0.1:{server.server_address[1]}",
-        )
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(root / "claude config"))
+        env.pop("CODEMIND_RELEASE_URL", None)
+        if archive:
+            env["CODEMIND_RELEASE_URL"] = f"http://127.0.0.1:{server.server_address[1]}"
 
         def claude_run(*args: str) -> str:
             out = subprocess.run(

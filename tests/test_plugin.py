@@ -79,7 +79,9 @@ class TestSkillsAndCommands:
 class TestLauncher:
     def _run(self, tmp_path: Path, path_dirs: list[Path], **env: str):
         full_env = {"PATH": os.pathsep.join([*map(str, path_dirs), "/usr/bin", "/bin"]),
-                    "HOME": str(tmp_path), **env}
+                    "HOME": str(tmp_path),
+                    # Tests never download: point the launcher at a closed port.
+                    "CODEMIND_RELEASE_URL": "http://127.0.0.1:9", **env}
         return subprocess.run([str(LAUNCHER), str(tmp_path)], env=full_env,
                               capture_output=True, text=True, timeout=30)
 

@@ -52,7 +52,7 @@ jobs:
       - name: One checksum file for all programs
         run: |
           cd release-assets
-          cat codemind-*.tar.gz.sha256 > checksums.txt
+          cat codemind-*.tar.gz.sha256 | tr -d '\r' > checksums.txt
           cat checksums.txt
           cp ../scripts/install.sh install.sh
       - uses: pypa/gh-action-pypi-publish@release/v1

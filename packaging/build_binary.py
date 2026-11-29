@@ -72,7 +72,7 @@ def build() -> Path:
         tar.add(out_dir / "codemind", arcname="codemind")
 
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (DIST / f"{name}.tar.gz.sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+    (DIST / f"{name}.tar.gz.sha256").write_bytes(f"{digest}  {archive.name}\n".encode())
     print(f"{archive}  ({archive.stat().st_size / 1e6:.1f} MB)  sha256={digest}")
     return archive
 
