@@ -39,7 +39,8 @@ tree-sitter-python = ">=0.23"
 click = ">=8.1"
 pyperclip = ">=1.9"
 watchdog = ">=4.0"
-mcp = ">=1.0"
+# The 2.x SDK removed the decorator server API used in codemind/mcp/server.py.
+mcp = ">=1.2,<2"
 
 # Optional AI features
 anthropic = { version = ">=0.40", optional = true }
