@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from codemind.core.graph import CodeGraph
 
 from codemind.ai import settings as ai_settings
+from codemind.core.excludes import Excludes
 from codemind.core.graph import (
     EDGE_CALLS,
     EDGE_EXTENDS,
@@ -225,17 +226,10 @@ class StackLearner:
         Returns:
             One DiscoveryResult per discovered language.
         """
-        exclude = (extra_exclude or set()) | {
-            "node_modules", "target", "build", "dist", ".git", ".codemind",
-            "__pycache__", ".venv", "venv",
-        }
+        exclude = Excludes.with_extra(extra_exclude)
         # Collect unsupported files grouped by extension
         ext_files: dict[str, list[Path]] = {}
-        for path in project_root.rglob("*"):
-            if not path.is_file():
-                continue
-            if any(part in exclude for part in path.parts):
-                continue
+        for path in exclude.walk(project_root):
             ext = path.suffix.lower()
             if ext in supported_extensions or ext not in _EXT_LANG:
                 continue
@@ -263,16 +257,9 @@ class StackLearner:
 
         Useful for showing the user what they would gain by setting an API key.
         """
-        exclude = (extra_exclude or set()) | {
-            "node_modules", "target", "build", "dist", ".git", ".codemind",
-            "__pycache__", ".venv", "venv",
-        }
+        exclude = Excludes.with_extra(extra_exclude)
         counts: dict[str, int] = {}
-        for path in project_root.rglob("*"):
-            if not path.is_file():
-                continue
-            if any(part in exclude for part in path.parts):
-                continue
+        for path in exclude.walk(project_root):
             ext = path.suffix.lower()
             if ext in supported_extensions or ext not in _EXT_LANG:
                 continue

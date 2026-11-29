@@ -98,10 +98,8 @@ class ScanConfig:
     """Scan configuration."""
 
     include: list[str] = field(default_factory=lambda: ["src/**", "*.xml", "*.yml", "*.json"])
-    exclude: list[str] = field(default_factory=lambda: [
-        "node_modules/**", "target/**", "dist/**", ".git/**",
-        "__pycache__/**", ".venv/**", "*.min.js", "*.min.css",
-    ])
+    # Extra patterns on top of codemind.core.excludes defaults.
+    exclude: list[str] = field(default_factory=list)
 
 
 @dataclass

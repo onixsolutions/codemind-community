@@ -34,26 +34,6 @@ KNOWLEDGE_FILES = [
     ROADMAP_FILE,
 ]
 
-# Default scan exclusions
-DEFAULT_EXCLUDE = [
-    "node_modules",
-    "target",
-    "build",
-    "dist",
-    ".git",
-    ".codemind",
-    "__pycache__",
-    ".venv",
-    "venv",
-    ".idea",
-    ".vscode",
-    "*.min.js",
-    "*.min.css",
-    "*.map",
-    "package-lock.json",
-    "yarn.lock",
-    "pom.xml.bak",
-]
 
 # Supported languages and their file extensions
 LANGUAGE_EXTENSIONS: dict[str, list[str]] = {

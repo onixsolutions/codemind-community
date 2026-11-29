@@ -14,6 +14,7 @@ from codemind.analyzer.base import (
     AnalyzerResult,
     BaseAnalyzer,
 )
+from codemind.core.excludes import DEFAULT_EXCLUDES
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +29,6 @@ _DECORATOR_TO_CLASS_TYPE: dict[str, str] = {
     "Directive": "directive",
 }
 
-# Directories that are never scanned
-_EXCLUDED_DIRS: frozenset[str] = frozenset(
-    {"node_modules", "dist", ".git", "__pycache__", ".venv", ".codemind", "target", ".angular"}
-)
 
 # tree-sitter method-like node types to extract
 _METHOD_NODE_TYPES: frozenset[str] = frozenset(
@@ -436,4 +433,4 @@ def _find_child(node: Node, child_type: str) -> Node | None:
 
 def _is_excluded(path: Path) -> bool:
     """Return True if the path passes through any excluded directory."""
-    return any(part in _EXCLUDED_DIRS for part in path.parts)
+    return any(DEFAULT_EXCLUDES.skips_dir(part) for part in path.parts)

@@ -22,6 +22,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
+from codemind.core.excludes import Excludes
 from codemind.core.graph import CodeGraph
 from codemind.graph.builder import GraphBuilder
 
@@ -31,8 +32,17 @@ logger = logging.getLogger(__name__)
 # (e.g. editor writes twice in quick succession), only process once.
 _DEBOUNCE_SECONDS = 0.5
 
-# File extensions to watch
-_WATCH_EXTS = frozenset({".java", ".ts", ".tsx"})
+
+
+def _load_extra_excludes(codemind_dir: Path) -> list[str]:
+    """``scan.exclude`` from the project's config.yml; empty if unreadable."""
+    try:
+        from codemind.core.config import CodemindConfig
+
+        return list(CodemindConfig.load(codemind_dir / "config.yml").scan.exclude)
+    except Exception as exc:
+        logger.debug("Could not read scan.exclude from config: %s", exc)
+        return []
 
 
 class GraphChangeHandler(FileSystemEventHandler):
@@ -43,6 +53,7 @@ class GraphChangeHandler(FileSystemEventHandler):
         project_root: Absolute project root directory.
         codemind_dir: The ``.codemind/`` directory (graph.json lives here).
         builder:      GraphBuilder instance (shared, thread-safe for our use).
+        extra_exclude: Extra exclude patterns; read from config.yml when omitted.
         on_update:    Optional callback invoked after each successful patch.
     """
 
@@ -53,6 +64,7 @@ class GraphChangeHandler(FileSystemEventHandler):
         codemind_dir: Path,
         builder: GraphBuilder | None = None,
         on_update: object = None,
+        extra_exclude: list[str] | None = None,
     ) -> None:
         super().__init__()
         self.graph = graph
@@ -60,6 +72,11 @@ class GraphChangeHandler(FileSystemEventHandler):
         self.codemind_dir = codemind_dir
         self.builder = builder or GraphBuilder()
         self.on_update = on_update
+        # Watch exactly what a scan would parse: same extensions, same excludes.
+        self._exts = frozenset(self.builder.supported_extensions)
+        self._excludes = Excludes.with_extra(
+            extra_exclude if extra_exclude is not None else _load_extra_excludes(codemind_dir)
+        )
 
         # Debounce: {path_str → scheduled timer}
         self._timers: dict[str, threading.Timer] = {}
@@ -81,7 +98,7 @@ class GraphChangeHandler(FileSystemEventHandler):
         if event.is_directory:
             return
         path = Path(str(event.src_path))
-        if path.suffix in _WATCH_EXTS:
+        if self._watches(path):
             self._handle_delete(path)
 
     def on_moved(self, event: FileSystemEvent) -> None:
@@ -90,19 +107,20 @@ class GraphChangeHandler(FileSystemEventHandler):
             return
         old = Path(str(event.src_path))
         new = Path(str(event.dest_path))
-        if old.suffix in _WATCH_EXTS:
+        if self._watches(old):
             self._handle_delete(old)
-        if new.suffix in _WATCH_EXTS:
+        if self._watches(new):
             self._schedule(new)
 
     # ── Internal ──────────────────────────────────────────────────────────────
 
+    def _watches(self, path: Path) -> bool:
+        """True if a scan would parse this file (extension and exclude rules)."""
+        return path.suffix in self._exts and not self._excludes.skips(path, self.project_root)
+
     def _schedule(self, path: Path) -> None:
         """Debounce: cancel any pending timer for this file and re-schedule."""
-        if path.suffix not in _WATCH_EXTS:
-            return
-        # Skip TypeScript declaration files (.d.ts) — compiler output, not source
-        if path.name.endswith(".d.ts"):
+        if not self._watches(path):
             return
         key = str(path)
         with self._lock:

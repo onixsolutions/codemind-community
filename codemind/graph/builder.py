@@ -18,12 +18,12 @@ The builder is also called by the file watcher for incremental updates:
 
 from __future__ import annotations
 
-import fnmatch
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from codemind.core.excludes import Excludes
 from codemind.core.graph import CodeGraph, GraphEdge
 from codemind.graph.store import GraphStore
 from codemind.parser.base import ParseResult
@@ -31,13 +31,6 @@ from codemind.parser.registry import ParserRegistry
 
 if TYPE_CHECKING:
     from codemind.ai.enricher import EnrichmentResult
-
-# Directories / patterns always excluded from scanning
-_DEFAULT_EXCLUDE: frozenset[str] = frozenset({
-    "node_modules", "target", "build", "dist", ".git", ".codemind",
-    "__pycache__", ".venv", "venv", ".idea", ".vscode",
-    "test-output", "coverage", ".nyc_output",
-})
 
 # Framework detection: dependency artifact substring → framework name
 _FRAMEWORK_SIGNALS: list[tuple[str, str]] = [
@@ -64,6 +57,11 @@ class GraphBuilder:
     def __init__(self) -> None:
         self._registry = ParserRegistry()
         self._store = GraphStore()
+
+    @property
+    def supported_extensions(self) -> list[str]:
+        """File extensions the registered parsers can handle."""
+        return list(self._registry.supported_extensions)
 
     # ── Full build ────────────────────────────────────────────────────────────
 
@@ -95,7 +93,7 @@ class GraphBuilder:
             if progress_callback:
                 progress_callback(msg)
 
-        exclude = set(_DEFAULT_EXCLUDE) | set(extra_exclude or [])
+        exclude = Excludes.with_extra(extra_exclude)
         graph = CodeGraph.empty(project_name or project_root.name)
 
         # Step 1: collect all ParseResults
@@ -261,19 +259,9 @@ class GraphBuilder:
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 
-def _walk(root: Path, exclude: set[str]):
-    """Yield all files under root, skipping excluded directories."""
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
-        # Skip if any part of the path matches an excluded dir
-        if any(part in exclude for part in path.parts):
-            continue
-        # Skip glob-pattern exclusions
-        name = path.name
-        if any(fnmatch.fnmatch(name, pat) for pat in exclude if "*" in pat or "?" in pat):
-            continue
-        yield path
+def _walk(root: Path, exclude: Excludes):
+    """Yield all files under root, skipping excluded directories and files."""
+    yield from exclude.walk(root)
 
 
 def _build_name_index(graph: CodeGraph) -> dict[str, str]:

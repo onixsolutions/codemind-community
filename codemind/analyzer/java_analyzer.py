@@ -14,6 +14,7 @@ from codemind.analyzer.base import (
     AnalyzerResult,
     BaseAnalyzer,
 )
+from codemind.core.excludes import DEFAULT_EXCLUDES
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +33,6 @@ _ANNOTATION_TO_CLASS_TYPE: dict[str, str] = {
     "@Aspect": "aspect",
 }
 
-# Directories whose contents are never analyzed
-_EXCLUDED_DIRS: frozenset[str] = frozenset(
-    {"target", "build", ".git", "node_modules", "__pycache__", ".venv", ".codemind"}
-)
 
 # tree-sitter node types that represent a method return type
 _RETURN_TYPE_NODES: frozenset[str] = frozenset(
@@ -372,4 +369,4 @@ def _determine_class_type(annotations: list[str], node_type: str) -> str:
 
 def _is_excluded(path: Path) -> bool:
     """Return True if the path passes through any excluded directory."""
-    return any(part in _EXCLUDED_DIRS for part in path.parts)
+    return any(DEFAULT_EXCLUDES.skips_dir(part) for part in path.parts)

@@ -15,6 +15,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from codemind.core.excludes import DEFAULT_EXCLUDES
+
 logger = logging.getLogger(__name__)
 
 # ── Data models ───────────────────────────────────────────────────────────────
@@ -656,12 +658,8 @@ def _categorize_pip(name: str) -> str:
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
-_EXCLUDED_DIRS: frozenset[str] = frozenset(
-    {"node_modules", "target", "dist", "build", ".git", "__pycache__",
-     ".venv", "venv", ".codemind", ".angular"}
-)
 
 
 def _is_excluded(path: Path) -> bool:
     """Return True if the path passes through any excluded directory."""
-    return any(part in _EXCLUDED_DIRS for part in path.parts)
+    return any(DEFAULT_EXCLUDES.skips_dir(part) for part in path.parts)

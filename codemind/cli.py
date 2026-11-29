@@ -420,6 +420,7 @@ def scan(
             project_name=project.config.project_name or project.root.name,
             progress_callback=_scan_progress,
             ai_enrich=ai_enrich,
+            extra_exclude=project.config.scan.exclude,
         )
         progress.remove_task(t)
 

@@ -23,6 +23,7 @@ from __future__ import annotations
 import re as _re
 from pathlib import Path
 
+from codemind.core.excludes import DEFAULT_EXCLUDES
 from codemind.core.graph import CodeGraph
 from codemind.graph import query as gq
 
@@ -32,12 +33,6 @@ _SOURCE_EXTS: frozenset[str] = frozenset({
     ".cs", ".php", ".java", ".ts", ".tsx", ".py", ".js", ".jsx",
 })
 
-# Directories that never contain user source code
-_SKIP_DIRS: frozenset[str] = frozenset({
-    "node_modules", ".git", "build", "dist", ".dart_tool",
-    "__pycache__", ".gradle", "target", ".idea", ".vscode",
-    ".pub-cache", "vendor", "Pods",
-})
 
 
 def _find_unindexed_files(
@@ -70,7 +65,7 @@ def _find_unindexed_files(
             # Skip hidden dirs and known noise dirs
             rel_parts = path.relative_to(project_root).parts
             if any(
-                p.startswith(".") or p in _SKIP_DIRS
+                p.startswith(".") or DEFAULT_EXCLUDES.skips_dir(p)
                 for p in rel_parts[:-1]
             ):
                 continue
