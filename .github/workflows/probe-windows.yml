@@ -1,0 +1,48 @@
+name: Probe - Windows launch
+
+# Temporary: finds out which launcher forms Claude Code can start on Windows.
+on:
+  push:
+    paths:
+      - ".github/workflows/probe-windows.yml"
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install .
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Probe
+        shell: bash
+        run: |
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude-config"
+          mkdir -p "$CLAUDE_CONFIG_DIR" "$RUNNER_TEMP/proj" "$RUNNER_TEMP/w"
+          W=$(cygpath -w "$RUNNER_TEMP/w")
+          printf 'class A:\n    pass\n' > "$RUNNER_TEMP/proj/a.py"
+          printf '#!/bin/sh\nexec codemind serve --path .\n' > "$RUNNER_TEMP/w/posix-script"
+          printf '@echo off\r\ncodemind serve --path .\r\n' > "$RUNNER_TEMP/w/wrapper.cmd"
+          printf 'codemind serve --path .\r\n' > "$RUNNER_TEMP/w/wrapper.ps1"
+          claude --version
+          echo "--- plugin from this checkout"
+          claude plugin marketplace add "$(cygpath -w "$GITHUB_WORKSPACE")" || true
+          claude plugin install codemind@onixsolutions || true
+          cd "$RUNNER_TEMP/proj"
+          claude mcp add --scope user direct-exe -- codemind serve --path . || true
+          claude mcp add --scope user posix-script-path -- "$W\\posix-script" || true
+          claude mcp add --scope user sh-script -- sh "$W\\posix-script" || true
+          claude mcp add --scope user cmd-file-path -- "$W\\wrapper.cmd" || true
+          claude mcp add --scope user cmd-c -- cmd /c "$W\\wrapper.cmd" || true
+          claude mcp add --scope user powershell-file -- powershell -NoProfile -ExecutionPolicy Bypass -File "$W\\wrapper.ps1" || true
+          echo "--- health, Git Bash on PATH"
+          claude mcp list || true
+          echo "--- health, without Git (sh/bash removed from PATH)"
+          CLEAN=$(echo "$PATH" | tr ':' '\n' | grep -v -i -E 'git|msys|mingw|/usr/bin|^/bin' | paste -sd: -)
+          CLAUDE_BIN=$(command -v claude)
+          PATH="$CLEAN" "$CLAUDE_BIN" mcp list || true
