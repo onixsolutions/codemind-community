@@ -17,6 +17,8 @@ import hashlib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from codemind.ai import settings as ai_settings
+
 if TYPE_CHECKING:
     from codemind.core.graph import CodeGraph
 
@@ -111,7 +113,7 @@ def _health_summary(graph: CodeGraph) -> str:
 # ── Anthropic call helper ─────────────────────────────────────────────────────
 
 
-def _call_claude(prompt: str, api_key: str, model: str = "claude-haiku-4-5-20251001") -> str:
+def _call_claude(prompt: str, api_key: str, model: str | None = None) -> str:
     """Send a prompt to Claude and return the text response."""
     try:
         import anthropic  # noqa: PLC0415
@@ -122,7 +124,7 @@ def _call_claude(prompt: str, api_key: str, model: str = "claude-haiku-4-5-20251
 
     client = anthropic.Anthropic(api_key=api_key)
     message = client.messages.create(
-        model=model,
+        model=model or ai_settings.model(),
         max_tokens=2048,
         system=(
             "You are a software architecture analysis assistant for CodeMind, "

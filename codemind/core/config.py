@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -85,8 +85,10 @@ class AIConfig:
     """AI integration settings."""
 
     provider: str = "anthropic"
-    model: str = "claude-sonnet-4-5-20250929"
-    api_key_env: str = "CLAUDE_API_KEY"
+    model: str = "claude-haiku-4-5"
+    api_key_env: str = "ANTHROPIC_API_KEY"
+    # Send source of unconnected files to the model during `scan`. Off unless asked.
+    enrich: bool = False
     max_tokens_per_analysis: int = 4096
     context_token_budget: int = 8000
 
@@ -183,7 +185,8 @@ class CodemindConfig:
             config.conventions = ConventionsConfig(**conventions)
 
         if ai := data.get("ai"):
-            config.ai = AIConfig(**ai)
+            known = {f.name for f in fields(AIConfig)}
+            config.ai = AIConfig(**{k: v for k, v in ai.items() if k in known})
 
         if scan := data.get("scan"):
             config.scan = ScanConfig(**scan)

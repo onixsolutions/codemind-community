@@ -19,7 +19,6 @@ The builder is also called by the file watcher for incremental updates:
 from __future__ import annotations
 
 import fnmatch
-import os
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -74,7 +73,7 @@ class GraphBuilder:
         codemind_dir: Path,
         project_name: str = "",
         extra_exclude: list[str] | None = None,
-        ai_enrich: bool | None = None,
+        ai_enrich: bool = False,
         progress_callback: Callable[[str], None] | None = None,
     ) -> CodeGraph:
         """Scan the entire project and return a populated CodeGraph.
@@ -84,8 +83,9 @@ class GraphBuilder:
             codemind_dir:       The ``.codemind/`` directory (where graph.json is written).
             project_name:       Human-readable project name (from config).
             extra_exclude:      Additional glob patterns to exclude.
-            ai_enrich:          ``True``/``False`` to force on/off; ``None`` = auto-detect
-                                (enabled when ANTHROPIC_API_KEY is set).
+            ai_enrich:          Send the source of unconnected and unsupported files to
+                                the model to find missing connections. Off unless the
+                                user asked (``scan --ai`` or ``ai.enrich: true``).
             progress_callback:  Optional callable for status messages during scan.
 
         Returns:
@@ -129,9 +129,7 @@ class GraphBuilder:
         _progress(f"tree-sitter: {len(graph.nodes)} nodes, {len(graph.edges)} connections")
 
         # Step 4: AI enrichment (optional)
-        should_enrich = ai_enrich if ai_enrich is not None else bool(
-            os.environ.get("ANTHROPIC_API_KEY")
-        )
+        should_enrich = bool(ai_enrich)
 
         supported_exts = set(self._registry.supported_extensions)
 
@@ -174,7 +172,7 @@ class GraphBuilder:
             if hints:
                 _progress(
                     "note: " + "; ".join(hints)
-                    + " (set ANTHROPIC_API_KEY for AI enhancement)"
+                    + " (run `codemind scan --ai` to analyse them with your own API key)"
                 )
 
         # Metadata

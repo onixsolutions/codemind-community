@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from codemind.core.graph import CodeGraph
 
+from codemind.ai import settings as ai_settings
 from codemind.core.graph import (
     EDGE_CALLS,
     EDGE_EXTENDS,
@@ -202,8 +203,7 @@ class StackLearner:
             import anthropic  # noqa: F401
         except ImportError:
             return False
-        import os
-        return bool(api_key or os.environ.get("ANTHROPIC_API_KEY"))
+        return bool(api_key or ai_settings.api_key())
 
     def discover(
         self,
@@ -387,14 +387,13 @@ class StackLearner:
             return None
 
     def _call_claude(self, user_message: str) -> dict:
-        import os
 
         import anthropic
 
-        api_key = self._api_key or os.environ.get("ANTHROPIC_API_KEY")
+        api_key = self._api_key or ai_settings.api_key()
         client = anthropic.Anthropic(api_key=api_key)
         response = client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=ai_settings.model(),
             max_tokens=3000,
             system=_SYSTEM_PROMPT,
             messages=[{"role": "user", "content": user_message}],

@@ -124,7 +124,9 @@ class TestConfig:
     def test_default_values(self) -> None:
         """New config should have sensible defaults."""
         config = CodemindConfig()
-        assert config.ai.model == "claude-sonnet-4-5-20250929"
+        assert config.ai.model == "claude-haiku-4-5"
+        assert config.ai.api_key_env == "ANTHROPIC_API_KEY"
+        assert config.ai.enrich is False
         assert config.mcp.port == 3333
         assert config.mcp.host == "127.0.0.1"
 

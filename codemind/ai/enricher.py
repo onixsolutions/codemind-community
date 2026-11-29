@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from codemind.core.graph import CodeGraph
 
+from codemind.ai import settings as ai_settings
 from codemind.core.graph import EDGE_INJECTS, GraphEdge, GraphNode
 from codemind.parser.gap_detector import GapResult
 from codemind.parser.rule_cache import LearnedRule, RuleCache
@@ -243,7 +244,6 @@ class AIEnricher:
             enricher = AIEnricher()  # reads ANTHROPIC_API_KEY from env
     """
 
-    MODEL = "claude-haiku-4-5-20251001"  # fast + cheap for structural analysis
 
     def __init__(self, api_key: str | None = None) -> None:
         self._api_key = api_key
@@ -255,8 +255,7 @@ class AIEnricher:
             import anthropic  # noqa: F401
         except ImportError:
             return False
-        import os
-        return bool(api_key or os.environ.get("ANTHROPIC_API_KEY"))
+        return bool(api_key or ai_settings.api_key())
 
     def enrich(
         self,
@@ -524,15 +523,14 @@ class AIEnricher:
 
     def _call_claude(self, user_message: str) -> dict:
         """Send the user message to Claude and parse the JSON response."""
-        import os
 
         import anthropic
 
-        api_key = self._api_key or os.environ.get("ANTHROPIC_API_KEY")
+        api_key = self._api_key or ai_settings.api_key()
         client = anthropic.Anthropic(api_key=api_key)
 
         response = client.messages.create(
-            model=self.MODEL,
+            model=ai_settings.model(),
             max_tokens=2048,
             system=_SYSTEM_PROMPT,
             messages=[{"role": "user", "content": user_message}],

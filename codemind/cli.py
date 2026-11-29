@@ -357,6 +357,11 @@ def support() -> None:
 @app.command()
 def scan(
     path: Path | None = typer.Argument(None, help="Project directory (default: current)"),
+    ai: bool = typer.Option(
+        False, "--ai",
+        help="Also send the source of unconnected files to Claude (your own API key) "
+             "to find missing connections.",
+    ),
 ) -> None:
     """Analyze codebase and build the knowledge graph (graph.json).
 
@@ -372,6 +377,19 @@ def scan(
     from codemind.graph.builder import GraphBuilder
 
     project = _get_project(path)
+
+    # AI enrichment sends source to Anthropic, so it runs only when asked for.
+    ai_enrich = ai or project.config.ai.enrich
+    if ai_enrich:
+        from codemind.ai import settings as ai_settings
+
+        ai_settings.configure(project.config.ai.model, project.config.ai.api_key_env)
+        if not ai_settings.api_key():
+            console.print(
+                f"  [yellow]⚠[/yellow]  AI enrichment requested but "
+                f"[bold]{ai_settings.api_key_env()}[/bold] is not set — scanning without it."
+            )
+            ai_enrich = False
 
     console.print()
     console.print(
@@ -391,7 +409,7 @@ def scan(
         t = progress.add_task("Parsing source files and building knowledge graph…", total=None)
 
         def _scan_progress(msg: str) -> None:
-            if msg.startswith("note:") or "ANTHROPIC_API_KEY" in msg:
+            if msg.startswith("note:"):
                 ai_notes.append(msg)
             else:
                 progress.update(t, description=msg)
@@ -401,7 +419,7 @@ def scan(
             codemind_dir=project.codemind_dir,
             project_name=project.config.project_name or project.root.name,
             progress_callback=_scan_progress,
-            ai_enrich=None,  # auto-detect: BYOK via ANTHROPIC_API_KEY
+            ai_enrich=ai_enrich,
         )
         progress.remove_task(t)
 
@@ -1231,16 +1249,18 @@ def _warn_if_stale(project: CodemindProject) -> None:
         console.print()
 
 
-def _require_api_key() -> str:
-    """Return ANTHROPIC_API_KEY from environment or exit with a helpful message."""
-    import os
-    key = os.environ.get("ANTHROPIC_API_KEY", "")
+def _require_api_key(project: CodemindProject) -> str:
+    """Return the user's API key (per the project's ``ai`` config) or exit with help."""
+    from codemind.ai import settings as ai_settings
+
+    ai_settings.configure(project.config.ai.model, project.config.ai.api_key_env)
+    key = ai_settings.api_key()
     if not key:
+        env_name = ai_settings.api_key_env()
         console.print(
-            "\n  [red]✗[/red]  [bold]ANTHROPIC_API_KEY[/bold] not set.\n\n"
-            "  Set your key to use Pro AI features:\n"
-            "    [bold cyan]export ANTHROPIC_API_KEY=sk-ant-...[/bold cyan]\n\n"
-            "  Pro subscribers: upgrade at [cyan]codemind.sh/upgrade[/cyan] to use AI without a key.\n"
+            f"\n  [red]✗[/red]  [bold]{env_name}[/bold] not set.\n\n"
+            "  AI features use your own Anthropic API key (you pay Anthropic directly):\n"
+            f"    [bold cyan]export {env_name}=sk-ant-...[/bold cyan]\n"
         )
         raise typer.Exit(1)
     return key
@@ -1267,8 +1287,8 @@ def review(
     from codemind.ai.pro_features import generate_review
     from codemind.graph.store import GraphStore
 
-    api_key = _require_api_key()
     project = _get_project(path)
+    api_key = _require_api_key(project)
     graph = GraphStore().load(project.codemind_dir)
 
     if graph is None:
@@ -1322,8 +1342,8 @@ def brief(
     from codemind.ai.pro_features import generate_brief
     from codemind.graph.store import GraphStore
 
-    api_key = _require_api_key()
     project = _get_project(path)
+    api_key = _require_api_key(project)
     graph = GraphStore().load(project.codemind_dir)
 
     if graph is None:
@@ -1404,7 +1424,7 @@ def impact(
         return
 
     # AI-enhanced risk assessment
-    api_key = _require_api_key()
+    api_key = _require_api_key(project)
     console.print()
     console.print("  [cyan]AI risk assessment...[/cyan]")
     console.print()
