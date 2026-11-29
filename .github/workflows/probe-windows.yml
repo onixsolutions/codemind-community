@@ -45,6 +45,18 @@ jobs:
             echo "::notice title=$1::$text"
           }
           claude mcp list 2>&1 | tee /dev/stderr | note "with Git Bash"
-          CLEAN=$(echo "$PATH" | tr ':' '\n' | grep -v -i -E 'git|msys|mingw|/usr/bin|^/bin' | paste -sd: -)
-          CLAUDE_BIN=$(command -v claude)
-          (PATH="$CLEAN" "$CLAUDE_BIN" mcp list 2>&1 || true) | tee /dev/stderr | PATH="$PATH" note "without Git"
+      - name: Probe without Git for Windows
+        if: always()
+        shell: pwsh
+        run: |
+          $env:CLAUDE_CONFIG_DIR = "$env:RUNNER_TEMP\claude-config"
+          $claude = (Get-Command claude).Source
+          try { Rename-Item "C:\Program Files\Git" "Git.off" -ErrorAction Stop; $renamed = "yes" } catch { $renamed = "no: $($_.Exception.Message)" }
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "(?i)\\git|msys|mingw" }) -join ";"
+          $sh = if (Get-Command sh -ErrorAction SilentlyContinue) { "sh still found" } else { "no sh" }
+          $bash = if (Get-Command bash -ErrorAction SilentlyContinue) { (Get-Command bash).Source } else { "no bash" }
+          Set-Location "$env:RUNNER_TEMP\proj"
+          $out = (& $claude mcp list 2>&1 | Out-String)
+          Write-Host $out
+          $lines = @("git renamed: $renamed", $sh, $bash) + ($out -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim().Substring(0, [Math]::Min(300, $_.Trim().Length)) })
+          Write-Host ("::notice title=without Git::" + (($lines -join "%0A") -replace "`r", ""))
