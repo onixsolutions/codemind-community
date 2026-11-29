@@ -109,6 +109,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # CI consoles on Windows are not UTF-8
+        _stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         main()
     except BaseException as exc:

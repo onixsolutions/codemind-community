@@ -20,6 +20,14 @@ CACHED="$DATA/bin/$VERSION/codemind/codemind"
 
 say() { echo "codemind-mcp: $*" >&2; }
 
+# Git Bash on Windows runs this script; the Windows launcher next to it does the work.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        exec powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+            -File "$(cygpath -w "$HERE/codemind-mcp.ps1")" "$(cygpath -w "$PROJECT_DIR")"
+        ;;
+esac
+
 # True if version $1 >= version $2 (numeric, dot-separated).
 version_ge() {
     [ "$(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$2" ]
