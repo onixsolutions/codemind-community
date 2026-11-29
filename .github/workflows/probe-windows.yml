@@ -40,9 +40,11 @@ jobs:
           claude mcp add --scope user cmd-file-path -- "$W\\wrapper.cmd" || true
           claude mcp add --scope user cmd-c -- cmd /c "$W\\wrapper.cmd" || true
           claude mcp add --scope user powershell-file -- powershell -NoProfile -ExecutionPolicy Bypass -File "$W\\wrapper.ps1" || true
-          echo "--- health, Git Bash on PATH"
-          claude mcp list || true
-          echo "--- health, without Git (sh/bash removed from PATH)"
+          note() { # $1 title, stdin text -> one public annotation
+            text=$(sed -E 's/%/%25/g' | grep -v '^$' | cut -c1-300 | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=$1::$text"
+          }
+          claude mcp list 2>&1 | tee /dev/stderr | note "with Git Bash"
           CLEAN=$(echo "$PATH" | tr ':' '\n' | grep -v -i -E 'git|msys|mingw|/usr/bin|^/bin' | paste -sd: -)
           CLAUDE_BIN=$(command -v claude)
-          PATH="$CLEAN" "$CLAUDE_BIN" mcp list || true
+          (PATH="$CLEAN" "$CLAUDE_BIN" mcp list 2>&1 || true) | tee /dev/stderr | PATH="$PATH" note "without Git"
