@@ -2,7 +2,7 @@
 
 All notable changes to CodeMind are documented here.
 
-## 0.4.0 — unreleased
+## 0.4.0 — 2026-11-29
 
 ### Added
 - **No Python needed.** CodeMind now ships as a standalone program for macOS (Apple
