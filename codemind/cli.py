@@ -33,6 +33,26 @@ app = typer.Typer(
     no_args_is_help=True,
     rich_markup_mode="rich",
 )
+
+
+def _use_utf8_output() -> None:
+    """Make output safe on consoles that are not UTF-8 (older Windows, redirected output).
+
+    Without this, printing a symbol such as a check mark raises UnicodeEncodeError when the
+    stream uses a legacy code page.
+    """
+    import sys
+
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
+_use_utf8_output()
 console = Console()
 # MCP protocol owns stdout — all serve-command output must go to stderr
 _err = Console(stderr=True)

@@ -29,6 +29,10 @@ jobs:
           printf '#!/bin/sh\nexec codemind serve --path .\n' > "$RUNNER_TEMP/w/posix-script"
           printf '@echo off\r\ncodemind serve --path .\r\n' > "$RUNNER_TEMP/w/wrapper.cmd"
           printf 'codemind serve --path .\r\n' > "$RUNNER_TEMP/w/wrapper.ps1"
+          mkdir -p "$RUNNER_TEMP/w/dual"
+          printf '#!/bin/sh\nexec codemind serve --path .\n' > "$RUNNER_TEMP/w/dual/launch"
+          printf '@echo off\r\ncodemind serve --path .\r\n' > "$RUNNER_TEMP/w/dual/launch.cmd"
+          printf '#!/bin/sh\n:; exec codemind serve --path . #\r\n@echo off\r\ncodemind serve --path .\r\n' > "$RUNNER_TEMP/w/poly.cmd"
           claude --version
           echo "--- plugin from this checkout"
           claude plugin marketplace add "$(cygpath -w "$GITHUB_WORKSPACE")" || true
@@ -37,6 +41,8 @@ jobs:
           claude mcp add --scope user direct-exe -- codemind serve --path . || true
           claude mcp add --scope user posix-script-path -- "$W\\posix-script" || true
           claude mcp add --scope user sh-script -- sh "$W\\posix-script" || true
+          claude mcp add --scope user dual-no-extension -- "$W\\dual\\launch" || true
+          claude mcp add --scope user polyglot-cmd -- "$W\\poly.cmd" || true
           claude mcp add --scope user cmd-file-path -- "$W\\wrapper.cmd" || true
           claude mcp add --scope user cmd-c -- cmd /c "$W\\wrapper.cmd" || true
           claude mcp add --scope user powershell-file -- powershell -NoProfile -ExecutionPolicy Bypass -File "$W\\wrapper.ps1" || true
