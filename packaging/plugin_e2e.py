@@ -73,8 +73,8 @@ def main() -> None:
             return out.stdout + out.stderr
 
         log = [claude_run("--version").strip()]
-        claude_run("plugin", "marketplace", "add", str(market))
-        log.append(claude_run("plugin", "install", "codemind@onixsolutions").strip().splitlines()[-1])
+        log.append((claude_run("plugin", "marketplace", "add", str(market)).strip().splitlines() or ["(no output)"])[-1])
+        log.append((claude_run("plugin", "install", "codemind@onixsolutions").strip().splitlines() or ["(no output)"])[-1])
         try:
             for attempt in ("first connection (downloads)", "second connection (cached)"):
                 health = claude_run("mcp", "list")
@@ -101,4 +101,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException as exc:
+        if not isinstance(exc, SystemExit) or not str(exc).startswith("FAIL"):
+            import traceback
+
+            annotate("error", "".join(traceback.format_exception(exc))[-2500:])
+        raise
