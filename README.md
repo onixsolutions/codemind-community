@@ -14,7 +14,33 @@ Every AI coding tool has amnesia. Claude Code, Cursor, Copilot — they read you
 
 CodeMind fixes this — and goes further: it maps every component and connection so the AI understands your project structurally, not just textually.
 
-## Quick Start
+## Claude Code plugin (easiest)
+
+In Claude Code:
+
+```
+/plugin marketplace add onixsolutions/codemind-community
+/plugin install codemind@onixsolutions
+```
+
+On Claude Code 2.1.275 or later, one step does both:
+
+```
+/plugin install codemind --marketplace onixsolutions/codemind-community
+```
+
+Open any project and ask a structural question — "what breaks if I change
+`DeptService`?", "which component calls `/api/offers`?". There is no `init` or `scan`
+to run: the project is indexed in the background the first time, and the graph stays
+current as you save files. The plugin also adds `/codemind:impact`,
+`/codemind:trace`, `/codemind:scan` and `/codemind:status`.
+
+The plugin needs CodeMind itself to be runnable. It uses, in order: a `codemind`
+command on your PATH (`pip install -U codemind-sh`, Python 3.11+), or
+[`uv`](https://docs.astral.sh/uv/) (no Python needed — it fetches everything on first
+start), or `pipx`. Standalone binaries with no prerequisites are on the way.
+
+## Quick Start (CLI, any AI tool)
 
 ```bash
 pip install codemind-sh

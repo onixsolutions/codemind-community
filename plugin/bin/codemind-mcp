@@ -1,0 +1,46 @@
+#!/bin/sh
+# Starts the CodeMind MCP server for the project given as $1.
+#
+# Order of preference:
+#   1. $CODEMIND_BIN, if set (for development).
+#   2. `codemind` on PATH, if it is new enough to index a project on first start.
+#   3. `uvx`, which fetches CodeMind (and Python) on demand.
+#   4. `pipx run`.
+# stdout belongs to the MCP protocol, so every message here goes to stderr.
+
+MIN_VERSION="0.3.0"
+PACKAGE="codemind-sh>=${MIN_VERSION}"
+PROJECT_DIR="${1:-$PWD}"
+
+# True if version $1 >= version $2 (numeric, dot-separated).
+version_ge() {
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$2" ]
+}
+
+if [ -n "${CODEMIND_BIN:-}" ]; then
+    exec "$CODEMIND_BIN" serve --path "$PROJECT_DIR"
+fi
+
+if command -v codemind >/dev/null 2>&1; then
+    installed="$(codemind --version 2>/dev/null | sed -n 's/.*v\([0-9][0-9.]*\).*/\1/p' | head -n 1)"
+    if [ -n "$installed" ] && version_ge "$installed" "$MIN_VERSION"; then
+        exec codemind serve --path "$PROJECT_DIR"
+    fi
+    echo "codemind-mcp: found CodeMind ${installed:-unknown} on PATH, need ${MIN_VERSION} or newer." >&2
+fi
+
+if command -v uvx >/dev/null 2>&1; then
+    exec uvx --from "$PACKAGE" codemind serve --path "$PROJECT_DIR"
+fi
+
+if command -v pipx >/dev/null 2>&1; then
+    exec pipx run --spec "$PACKAGE" codemind serve --path "$PROJECT_DIR"
+fi
+
+cat >&2 <<'MSG'
+codemind-mcp: could not start CodeMind. Install one of these, then restart Claude Code:
+
+  pip install -U codemind-sh                           (needs Python 3.11+)
+  curl -LsSf https://astral.sh/uv/install.sh | sh      (uv; no Python needed)
+MSG
+exit 1

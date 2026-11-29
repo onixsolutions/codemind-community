@@ -43,6 +43,7 @@ codemind init [PATH]
 |--------|-------------|
 | `--name, -n` | Project name |
 | `--yes, -y` | Skip prompts, use defaults (non-interactive) |
+| `--connect / --no-connect` | Register CodeMind with Claude Code and Cursor for this project (asks first; default yes). Never touches Claude Desktop. |
 
 ## `scan`
 

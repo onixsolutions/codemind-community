@@ -1,0 +1,19 @@
+{
+  "name": "onixsolutions",
+  "owner": {
+    "name": "OnixSolutions",
+    "email": "support@onixsolutions.net"
+  },
+  "metadata": {
+    "description": "CodeMind — a local knowledge graph of your codebase for AI coding tools."
+  },
+  "plugins": [
+    {
+      "name": "codemind",
+      "source": "./plugin",
+      "description": "Gives Claude structural facts about your codebase: what calls what, what breaks if you change something, and which frontend code hits which backend endpoint. Local, free, no account.",
+      "category": "development",
+      "homepage": "https://codemind.sh"
+    }
+  ]
+}

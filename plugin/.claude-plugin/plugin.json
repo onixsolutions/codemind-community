@@ -1,0 +1,14 @@
+{
+  "name": "codemind",
+  "version": "0.3.0",
+  "description": "A local knowledge graph of your codebase. Claude asks it what depends on a class, what breaks if you change it, what already exists for a task, and which frontend code calls which backend endpoint. Nothing leaves your machine.",
+  "author": {
+    "name": "OnixSolutions",
+    "email": "support@onixsolutions.net",
+    "url": "https://onixsolutions.net"
+  },
+  "homepage": "https://codemind.sh",
+  "repository": "https://github.com/onixsolutions/codemind-community",
+  "license": "MIT",
+  "keywords": ["mcp", "code-graph", "architecture", "impact-analysis", "spring", "angular"]
+}

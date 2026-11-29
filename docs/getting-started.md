@@ -39,7 +39,7 @@ What it does:
 - Creates the `.codemind/` directory (config, knowledge files, templates).
 - Needs no account, key or network connection.
 - Auto-detects your tech stack and offers to record it.
-- Auto-connects any detected AI tools (Claude Code, Cursor, Claude Desktop) via MCP.
+- Offers to register CodeMind with Claude Code and Cursor for this project (files inside the project only).
 
 Non-interactive (CI, scripts):
 

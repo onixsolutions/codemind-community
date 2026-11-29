@@ -2,6 +2,25 @@
 
 All notable changes to CodeMind are documented here.
 
+## 0.3.0 — 2026-11-29
+
+### Added
+- **Claude Code plugin, named `codemind`.** Install it from this repository's
+  marketplace and CodeMind's tools are available in every project, with skills that
+  tell Claude when to use the graph and four slash commands (`/codemind:impact`,
+  `/codemind:trace`, `/codemind:scan`, `/codemind:status`).
+- **`codemind serve` needs no `init` or `scan`.** Started on a project it has never
+  seen, it sets up `.codemind/` silently and indexes in the background; tool results
+  say so until the graph is ready. A folder with no supported source is left untouched.
+- **Indexing a file from your own session.** A skill for adding files the parsers do
+  not cover (Dart, Kotlin, Go, …) using the assistant you are already talking to. No
+  API key.
+
+### Changed
+- **`init` asks before registering AI tools, and only writes inside the project.** It
+  no longer rewrites Claude Desktop's global config; use
+  `codemind connect --tool claude_desktop` for that. `--no-connect` skips registration.
+
 ## 0.2.1 — 2026-11-29
 
 ### Fixed

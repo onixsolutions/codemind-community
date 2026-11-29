@@ -1,0 +1,110 @@
+"""The Claude Code plugin stays consistent with the package it launches."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import codemind
+from codemind.mcp.server import _TOOLS
+
+ROOT = Path(__file__).resolve().parent.parent
+PLUGIN = ROOT / "plugin"
+LAUNCHER = PLUGIN / "bin" / "codemind-mcp"
+TOOL_NAMES = {t.name for t in _TOOLS}
+
+
+def _json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+class TestManifests:
+    def test_plugin_is_named_codemind(self) -> None:
+        assert _json(PLUGIN / ".claude-plugin" / "plugin.json")["name"] == "codemind"
+
+    def test_plugin_version_matches_the_package(self) -> None:
+        assert _json(PLUGIN / ".claude-plugin" / "plugin.json")["version"] == codemind.__version__
+
+    def test_marketplace_points_at_the_plugin_folder(self) -> None:
+        market = _json(ROOT / ".claude-plugin" / "marketplace.json")
+        entry = next(p for p in market["plugins"] if p["name"] == "codemind")
+        assert (ROOT / entry["source"]).resolve() == PLUGIN.resolve()
+
+    def test_mcp_config_launches_the_bundled_launcher_on_the_open_project(self) -> None:
+        server = _json(PLUGIN / ".mcp.json")["mcpServers"]["codemind"]
+        assert server["command"] == "${CLAUDE_PLUGIN_ROOT}/bin/codemind-mcp"
+        assert server["args"] == ["${CLAUDE_PROJECT_DIR}"]
+
+
+class TestSkillsAndCommands:
+    @pytest.mark.parametrize("skill", sorted(p.name for p in (PLUGIN / "skills").iterdir()))
+    def test_skill_has_matching_name_and_a_description(self, skill: str) -> None:
+        text = (PLUGIN / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+        front = text.split("---")[1]
+        assert f"name: {skill}" in front
+        assert len(re.search(r"description: (.+)", front).group(1)) > 80
+
+    def test_every_tool_named_in_the_plugin_exists(self) -> None:
+        """A skill that tells Claude to call a tool that is not there is a silent failure."""
+        mentioned: set[str] = set()
+        for path in list(PLUGIN.rglob("*.md")):
+            mentioned |= set(re.findall(r"`([a-z_]+)(?:\(|`)", path.read_text(encoding="utf-8")))
+        tool_like = {m for m in mentioned if "_" in m and m not in {"cross_layer", "node_type"}}
+        assert tool_like <= TOOL_NAMES, tool_like - TOOL_NAMES
+
+    def test_the_main_skill_covers_every_query_tool(self) -> None:
+        text = (PLUGIN / "skills" / "codemind-graph" / "SKILL.md").read_text(encoding="utf-8")
+        indexing = {"index_file", "add_component", "enrich_node"}
+        assert all(name in text for name in TOOL_NAMES - indexing)
+
+    @pytest.mark.parametrize("command", sorted(p.name for p in (PLUGIN / "commands").glob("*.md")))
+    def test_command_has_a_description(self, command: str) -> None:
+        text = (PLUGIN / "commands" / command).read_text(encoding="utf-8")
+        assert text.startswith("---\n") and "description:" in text.split("---")[1]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX launcher; Windows launcher comes with the binaries")
+class TestLauncher:
+    def _run(self, tmp_path: Path, path_dirs: list[Path], **env: str):
+        full_env = {"PATH": os.pathsep.join([*map(str, path_dirs), "/usr/bin", "/bin"]),
+                    "HOME": str(tmp_path), **env}
+        return subprocess.run([str(LAUNCHER), str(tmp_path)], env=full_env,
+                              capture_output=True, text=True, timeout=30)
+
+    @staticmethod
+    def _fake(bin_dir: Path, name: str, script: str) -> None:
+        bin_dir.mkdir(exist_ok=True)
+        path = bin_dir / name
+        path.write_text("#!/bin/sh\n" + script, encoding="utf-8")
+        path.chmod(0o755)
+
+    def test_is_executable(self) -> None:
+        assert os.access(LAUNCHER, os.X_OK)
+
+    def test_uses_a_new_enough_codemind_on_path(self, tmp_path: Path) -> None:
+        self._fake(tmp_path / "bin", "codemind",
+                   'if [ "$1" = "--version" ]; then echo "CodeMind v9.9.9"; else echo "RAN $*"; fi\n')
+        result = self._run(tmp_path, [tmp_path / "bin"])
+        assert result.stdout.strip() == f"RAN serve --path {tmp_path}"
+
+    def test_skips_an_old_codemind_and_falls_back_to_uvx(self, tmp_path: Path) -> None:
+        self._fake(tmp_path / "bin", "codemind", 'echo "CodeMind v0.1.8"\n')
+        self._fake(tmp_path / "bin", "uvx", 'echo "UVX $*"\n')
+        result = self._run(tmp_path, [tmp_path / "bin"])
+        assert result.stdout.startswith("UVX --from codemind-sh>=")
+        assert "found CodeMind 0.1.8" in result.stderr
+
+    def test_explains_how_to_install_when_nothing_is_available(self, tmp_path: Path) -> None:
+        result = self._run(tmp_path, [])
+        assert result.returncode == 1
+        assert result.stdout == ""  # stdout belongs to the MCP protocol
+        assert "pip install -U codemind-sh" in result.stderr
+
+    def test_minimum_version_is_one_that_can_index_on_first_start(self) -> None:
+        minimum = re.search(r'MIN_VERSION="([\d.]+)"', LAUNCHER.read_text(encoding="utf-8")).group(1)
+        assert tuple(map(int, minimum.split("."))) >= (0, 3, 0)

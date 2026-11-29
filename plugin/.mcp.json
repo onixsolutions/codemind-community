@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codemind": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/codemind-mcp",
+      "args": ["${CLAUDE_PROJECT_DIR}"]
+    }
+  }
+}
