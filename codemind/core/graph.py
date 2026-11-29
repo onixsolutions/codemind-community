@@ -15,9 +15,9 @@ Design decisions
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Iterator
+from datetime import UTC, datetime
 
 # ── Edge kinds ────────────────────────────────────────────────────────────────
 
@@ -221,7 +221,7 @@ class CodeGraph:
         """Create a new empty graph for *project*."""
         return cls(
             project=project,
-            scanned_at=datetime.now(timezone.utc).isoformat(),
+            scanned_at=datetime.now(UTC).isoformat(),
         )
 
     # ── Internal ──────────────────────────────────────────────────────────────

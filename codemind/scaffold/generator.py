@@ -7,19 +7,17 @@ plus a markdown task checklist in .codemind/tasks/.
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Sequence
 
 try:
-    from jinja2 import Environment, FileSystemLoader, TemplateNotFound
+    from jinja2 import Environment, FileSystemLoader
     _JINJA_AVAILABLE = True
 except ImportError:  # pragma: no cover
     _JINJA_AVAILABLE = False
 
-from codemind.scaffold.pattern_extractor import ScaffoldContext, _to_snake, _to_kebab
+from codemind.scaffold.pattern_extractor import ScaffoldContext, _to_kebab, _to_snake
 
 # ── Scaffold type → (files to generate, language)
 _SCAFFOLD_TYPES: dict[str, list[str]] = {

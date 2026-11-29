@@ -4,9 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from codemind.analyzer.base import AnalyzedClass, AnalyzerResult
 from codemind.analyzer.java_analyzer import JavaAnalyzer
-from codemind.analyzer.base import AnalyzedClass, AnalyzedMethod, AnalyzerResult
-
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 

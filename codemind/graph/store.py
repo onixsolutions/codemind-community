@@ -12,11 +12,11 @@ import os
 import threading
 from pathlib import Path
 
+from codemind.core.graph import CodeGraph, GraphEdge, GraphNode
+
 # Serialise concurrent saves so two watcher threads never race on the same
 # .tmp file (e.g. when many files change simultaneously).
 _SAVE_LOCK = threading.Lock()
-
-from codemind.core.graph import CodeGraph, GraphEdge, GraphNode
 
 _GRAPH_FILE = "graph.json"
 _SOURCE_EXTS = {".java", ".ts", ".tsx", ".py"}

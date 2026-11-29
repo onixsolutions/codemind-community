@@ -462,7 +462,7 @@ _ROUTE_BEARING_TYPES = frozenset({"controller", "class", "service", "function"})
 _ROUTE_BEARING_LANGS = frozenset({"java", "typescript", "python"})
 
 
-def enrich_graph_with_routes(graph: "CodeGraph", project_root: Path) -> int:
+def enrich_graph_with_routes(graph: CodeGraph, project_root: Path) -> int:
     """Read source files for backend nodes and store routes in ``metadata["routes"]``.
 
     Also derives Next.js API routes directly from file paths (no source read

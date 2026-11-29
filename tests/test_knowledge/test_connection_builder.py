@@ -4,17 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from codemind.knowledge.connection_builder import (
     ConnectionBuilder,
-    apply_connections,
     _resolve_java_imports,
     _resolve_java_injections,
     _resolve_ts_imports,
+    apply_connections,
 )
 from codemind.knowledge.index_builder import ComponentEntry, ProjectIndex
-
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

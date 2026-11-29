@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import pytest
-
-from codemind.ai.enricher import _read_claude_md, _MAX_CLAUDE_MD_LINES
+from codemind.ai.enricher import _MAX_CLAUDE_MD_LINES, _read_claude_md
 
 
 class TestReadClaudeMd:

@@ -441,7 +441,7 @@ def _read_imported_gql_calls(source: str, src_path: Path, node_id: str) -> list[
 # ── Graph-level API call enrichment ──────────────────────────────────────────
 
 
-def enrich_graph_with_api_calls(graph: "CodeGraph", project_root: Path) -> int:
+def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
     """Scan frontend nodes for outgoing HTTP / GraphQL calls and store in metadata.
 
     REST calls (Angular/React) are extracted only from ``component`` and

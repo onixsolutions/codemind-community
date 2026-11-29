@@ -2,29 +2,21 @@
 
 from __future__ import annotations
 
-import pytest
-
 from codemind.core.graph import (
     EDGE_CROSS_LAYER,
     NODE_COMPONENT,
     NODE_CONTROLLER,
-    NODE_SERVICE,
     CodeGraph,
     GraphNode,
 )
 from codemind.router.call_extractor import (
     _extract_angular_calls,
-    _extract_react_calls,
-    _is_api_path,
-    _normalise_path,
-    extract_api_calls_from_source,
-)
-from codemind.router.linker import _paths_match, create_cross_layer_edges
-from codemind.router.call_extractor import (
-    _extract_graphql_calls,
     _extract_axios_instance_calls,
+    _extract_graphql_calls,
+    _extract_react_calls,
     _gql_root_fields,
 )
+from codemind.router.linker import _paths_match, create_cross_layer_edges
 from codemind.router.route_extractor import (
     _extract_django_routes,
     _extract_express_routes,
@@ -38,7 +30,6 @@ from codemind.router.route_extractor import (
     extract_routes_from_source,
     extract_spring_class_prefix,
 )
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Fixtures
@@ -356,7 +347,7 @@ class TestCrossLayerLinker:
             _controller("OfferController", routes=["/api/offers"]),
             _component("OfferList", api_calls=["/api/offers", "/api/offers/{*}"]),
         ])
-        count = create_cross_layer_edges(graph)
+        create_cross_layer_edges(graph)
         # Both calls match the same controller — only ONE edge should be created
         cross_edges = [e for e in graph.edges if e.kind == EDGE_CROSS_LAYER]
         assert len(cross_edges) == 1
@@ -766,7 +757,6 @@ class TestCrossLayerSurvivesIncrementalRebuild:
 
     @staticmethod
     def _make_fullstack_project(tmp_path):
-        from pathlib import Path
 
         root = tmp_path / "app"
         backend = root / "backend" / "src" / "main" / "java" / "com" / "app" / "api"
@@ -806,9 +796,9 @@ class TestCrossLayerSurvivesIncrementalRebuild:
     def _build_with_routing(root, codemind_dir):
         """Mimic ``codemind scan``: full build + cross-layer enrichment."""
         from codemind.graph.builder import GraphBuilder
-        from codemind.router.route_extractor import enrich_graph_with_routes
         from codemind.router.call_extractor import enrich_graph_with_api_calls
         from codemind.router.linker import create_cross_layer_edges, route_first_link
+        from codemind.router.route_extractor import enrich_graph_with_routes
 
         graph = GraphBuilder().build(root, codemind_dir, project_name="app")
         enrich_graph_with_routes(graph, root)

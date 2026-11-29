@@ -208,7 +208,7 @@ class StackLearner:
     def discover(
         self,
         project_root: Path,
-        graph: "CodeGraph",
+        graph: CodeGraph,
         supported_extensions: set[str],
         rule_cache: RuleCache | None = None,
         extra_exclude: set[str] | None = None,
@@ -285,7 +285,7 @@ class StackLearner:
         self,
         language: str,
         files: list[Path],
-        graph: "CodeGraph",
+        graph: CodeGraph,
         project_root: Path,
         rule_cache: RuleCache | None,
     ) -> DiscoveryResult:
@@ -387,8 +387,9 @@ class StackLearner:
             return None
 
     def _call_claude(self, user_message: str) -> dict:
-        import anthropic
         import os
+
+        import anthropic
 
         api_key = self._api_key or os.environ.get("ANTHROPIC_API_KEY")
         client = anthropic.Anthropic(api_key=api_key)

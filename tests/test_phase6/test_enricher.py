@@ -6,19 +6,15 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
+from codemind.ai.enricher import AIEnricher, EnrichmentResult
 from codemind.core.graph import (
+    NODE_REPOSITORY,
+    NODE_SERVICE,
     CodeGraph,
     GraphNode,
-    NODE_SERVICE,
-    NODE_REPOSITORY,
-    EDGE_INJECTS,
 )
-from codemind.ai.enricher import AIEnricher, EnrichmentResult
 from codemind.parser.gap_detector import GapResult
 from codemind.parser.rule_cache import RuleCache
-
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -77,7 +73,7 @@ class TestAIEnricher:
         gap = _gap("FooService", str(src))
         cache = RuleCache(cache_dir=tmp_path / "cache")
 
-        claude_response = _mock_claude_response(
+        _mock_claude_response(
             edges=[{
                 "source_name": "FooService",
                 "target_name": "FooRepository",

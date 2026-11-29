@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from tree_sitter import Language, Node, Parser
 import tree_sitter_typescript as tsts
+from tree_sitter import Language, Node, Parser
 
 from codemind.analyzer.base import (
     AnalyzedClass,

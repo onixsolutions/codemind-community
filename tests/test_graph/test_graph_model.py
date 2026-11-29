@@ -1,22 +1,16 @@
 """Tests for the CodeGraph data model — nodes, edges, and runtime indices."""
 
-import pytest
 
 from codemind.core.graph import (
     EDGE_CALLS,
-    EDGE_EXTENDS,
-    EDGE_IMPLEMENTS,
     EDGE_INJECTS,
     NODE_CONTROLLER,
     NODE_ENTITY,
-    NODE_INTERFACE,
-    NODE_REPOSITORY,
     NODE_SERVICE,
     CodeGraph,
     GraphEdge,
     GraphNode,
 )
-
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

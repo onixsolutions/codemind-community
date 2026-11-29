@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 
 from codemind.core.graph import (
-    CodeGraph,
-    GraphNode,
     NODE_CONTROLLER,
     NODE_ENTITY,
     NODE_REPOSITORY,
     NODE_SERVICE,
+    CodeGraph,
+    GraphNode,
 )
 from codemind.graph.query import DomainPattern
 from codemind.scaffold.generator import ScaffoldGenerator
@@ -23,7 +23,6 @@ from codemind.scaffold.pattern_extractor import (
     _to_pascal,
     _to_snake,
 )
-
 
 # ── Fixtures ───────────────────────────────────────────────────────────────────
 
@@ -223,7 +222,7 @@ class TestScaffoldGenerator:
 
     def test_existing_file_skipped(self, scaffold_ctx: ScaffoldContext, tmp_path: Path) -> None:
         # Generate once
-        files = self._gen("service", scaffold_ctx, tmp_path)
+        self._gen("service", scaffold_ctx, tmp_path)
         # Generate again — without force
         files2 = self._gen("service", scaffold_ctx, tmp_path)
         java_file = next(f for f in files2 if "Service.java" in f.label)

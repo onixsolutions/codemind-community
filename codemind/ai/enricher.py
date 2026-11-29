@@ -165,7 +165,7 @@ class IndexResult:
 
 
 def add_component_to_graph(
-    graph: "CodeGraph",
+    graph: CodeGraph,
     codemind_dir: Path,
     name: str,
     node_type: str,
@@ -261,7 +261,7 @@ class AIEnricher:
     def enrich(
         self,
         gaps: list[GapResult],
-        graph: "CodeGraph",
+        graph: CodeGraph,
         project_root: Path,
         rule_cache: RuleCache | None = None,
     ) -> EnrichmentResult:
@@ -303,7 +303,7 @@ class AIEnricher:
     def _enrich_batch(
         self,
         gaps: list[GapResult],
-        graph: "CodeGraph",
+        graph: CodeGraph,
         project_root: Path,
         rule_cache: RuleCache | None,
         claude_md_context: str = "",
@@ -398,9 +398,9 @@ class AIEnricher:
     def index_file(
         self,
         file_path: Path,
-        graph: "CodeGraph",
+        graph: CodeGraph,
         codemind_dir: Path,
-    ) -> "IndexResult":
+    ) -> IndexResult:
         """Read any source file and use AI to extract components + edges.
 
         Works for any language — Dart, Python, Kotlin, Swift, etc.
@@ -524,8 +524,9 @@ class AIEnricher:
 
     def _call_claude(self, user_message: str) -> dict:
         """Send the user message to Claude and parse the JSON response."""
-        import anthropic
         import os
+
+        import anthropic
 
         api_key = self._api_key or os.environ.get("ANTHROPIC_API_KEY")
         client = anthropic.Anthropic(api_key=api_key)

@@ -9,7 +9,6 @@ from codemind.core.graph import (
     EDGE_EXTENDS,
     EDGE_IMPLEMENTS,
     EDGE_INJECTS,
-    NODE_CLASS,
     NODE_CONFIGURATION,
     NODE_CONTROLLER,
     NODE_ENTITY,

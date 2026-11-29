@@ -10,13 +10,10 @@ from codemind.analyzer.dependency_analyzer import AnalyzedDependency, Dependency
 from codemind.core.config import CodemindConfig
 from codemind.knowledge.index_builder import (
     ComponentEntry,
-    DependencyEntry,
     IndexBuilder,
-    ProjectIndex,
-    _camel_split,
     _build_keyword_index,
+    _camel_split,
 )
-
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 

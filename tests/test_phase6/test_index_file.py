@@ -5,16 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from codemind.ai.enricher import (
+    _EXT_TO_LANG,
     AIEnricher,
     IndexResult,
-    _EXT_TO_LANG,
     add_component_to_graph,
 )
 from codemind.core.graph import CodeGraph, GraphNode
-
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -236,8 +233,8 @@ class TestToolIndexFile:
 
     def test_no_api_key_needed(self, tmp_path: Path):
         """index_file must work without any API key."""
-        from codemind.mcp.tools import tool_index_file
         from codemind.ai.enricher import AIEnricher
+        from codemind.mcp.tools import tool_index_file
         dart_file = tmp_path / "wallet.dart"
         dart_file.write_text("class WalletService {}", encoding="utf-8")
         codemind_dir = _make_codemind_dir(tmp_path)
@@ -276,7 +273,7 @@ class TestToolAddComponent:
         from codemind.mcp.tools import tool_add_component
         graph = _make_graph()
         codemind_dir = _make_codemind_dir(tmp_path)
-        result = tool_add_component(
+        tool_add_component(
             graph, codemind_dir,
             name="ProductService",
             node_type="service",

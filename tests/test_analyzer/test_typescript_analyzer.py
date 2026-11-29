@@ -4,9 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from codemind.analyzer.typescript_analyzer import TypeScriptAnalyzer
 from codemind.analyzer.base import AnalyzedClass, AnalyzerResult
-
+from codemind.analyzer.typescript_analyzer import TypeScriptAnalyzer
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 

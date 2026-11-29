@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass, field, fields
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from codemind.analyzer.base import AnalyzerResult
@@ -128,7 +128,7 @@ class IndexBuilder:
 
         return ProjectIndex(
             project_name=config.project_name,
-            generated_at=datetime.now(timezone.utc).isoformat(),
+            generated_at=datetime.now(UTC).isoformat(),
             languages=languages,
             frameworks=frameworks,
             stats={

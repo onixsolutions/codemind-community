@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
 from codemind.core.graph import (
-    CodeGraph,
-    GraphEdge,
-    GraphNode,
     EDGE_INJECTS,
     NODE_CLASS,
     NODE_CONTROLLER,
@@ -15,9 +10,11 @@ from codemind.core.graph import (
     NODE_INTERFACE,
     NODE_REPOSITORY,
     NODE_SERVICE,
+    CodeGraph,
+    GraphEdge,
+    GraphNode,
 )
-from codemind.parser.gap_detector import GapDetector, GapResult
-
+from codemind.parser.gap_detector import GapDetector
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 

@@ -450,7 +450,7 @@ def tool_index_file(graph: CodeGraph, codemind_dir: Path, path: str) -> str:
     Returns:
         File content with extraction instructions, or an error message.
     """
-    from codemind.ai.enricher import AIEnricher, _EXT_TO_LANG
+    from codemind.ai.enricher import AIEnricher
 
     file_path = Path(path)
     project_root = codemind_dir.parent

@@ -14,32 +14,27 @@ Design notes
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from codemind.core.graph import (
-    CodeGraph,
-    GraphNode,
-    EDGE_INJECTS,
-    EDGE_CALLS,
-    EDGE_EXTENDS,
-    EDGE_IMPLEMENTS,
-    EDGE_IMPORTS,
-    NODE_SERVICE,
-    NODE_CONTROLLER,
-    NODE_ENTITY,
-    NODE_REPOSITORY,
-    NODE_COMPONENT,
-    NODE_MODULE,
-    NODE_CONFIGURATION,
-    NODE_INTERFACE,
-    NODE_ENUM,
+    NODE_ASPECT,
     NODE_CLASS,
+    NODE_COMPONENT,
+    NODE_CONFIGURATION,
+    NODE_CONTROLLER,
+    NODE_DIRECTIVE,
+    NODE_ENTITY,
+    NODE_ENUM,
     NODE_GUARD,
     NODE_INTERCEPTOR,
-    NODE_ASPECT,
-    NODE_DIRECTIVE,
+    NODE_INTERFACE,
+    NODE_MODULE,
     NODE_PIPE,
+    NODE_REPOSITORY,
+    NODE_SERVICE,
+    CodeGraph,
+    GraphNode,
 )
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
@@ -149,7 +144,7 @@ def _generate_architecture_md(graph: CodeGraph, config=None) -> str:  # type: ig
     Returns:
         Markdown string ready to be written to disk.
     """
-    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    generated_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     project_name = graph.project or (
         config.project_name if config and config.project_name else "Project"
     )

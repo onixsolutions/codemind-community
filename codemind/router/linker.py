@@ -58,7 +58,7 @@ def _paths_match(frontend_path: str, backend_path: str) -> bool:
 
 # ── Strategy 1: HTTP-call-based matching ─────────────────────────────────────
 
-def create_cross_layer_edges(graph: "CodeGraph") -> int:
+def create_cross_layer_edges(graph: CodeGraph) -> int:
     """Scan graph nodes and create EDGE_CROSS_LAYER edges.
 
     For every frontend node with ``metadata.api_calls`` and every backend
@@ -264,7 +264,7 @@ def _segment_match(frontend_path: str, backend_path: str) -> bool:
     return False
 
 
-def route_first_link(graph: "CodeGraph", project_root: Path) -> int:
+def route_first_link(graph: CodeGraph, project_root: Path) -> int:
     """Route-first cross-layer linking — universal, pattern-agnostic.
 
     Algorithm
@@ -287,7 +287,7 @@ def route_first_link(graph: "CodeGraph", project_root: Path) -> int:
 
     Returns the number of *new* edges created beyond ``create_cross_layer_edges``.
     """
-    from codemind.router.call_extractor import _resolve_ts_import, _TS_IMPORT_RE
+    from codemind.router.call_extractor import _TS_IMPORT_RE, _resolve_ts_import
 
     # Build backend route index
     route_index: dict[str, list[str]] = {}

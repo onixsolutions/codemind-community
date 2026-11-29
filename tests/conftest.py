@@ -1,6 +1,7 @@
 """Shared test fixtures for CodeMind."""
 
 from pathlib import Path
+
 import pytest
 
 from codemind.core.config import CodemindConfig

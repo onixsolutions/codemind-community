@@ -14,7 +14,6 @@ predict_impact(graph, component, api_key)     → returns markdown string
 from __future__ import annotations
 
 import hashlib
-import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -50,7 +49,7 @@ def _write_cache(codemind_dir: Path, filename: str, content: str) -> None:
 # ── Graph summary builder ─────────────────────────────────────────────────────
 
 
-def _graph_summary(graph: "CodeGraph") -> str:
+def _graph_summary(graph: CodeGraph) -> str:
     """Build a compact text summary of the graph for AI prompts."""
     from collections import Counter
 
@@ -94,7 +93,7 @@ def _graph_summary(graph: "CodeGraph") -> str:
     return "\n".join(lines)
 
 
-def _health_summary(graph: "CodeGraph") -> str:
+def _health_summary(graph: CodeGraph) -> str:
     """Run health checks and return a compact summary."""
     from codemind.health.checker import HealthChecker
     report = HealthChecker().run(graph)
@@ -177,7 +176,7 @@ Keep it concise — max 400 words. Use component names from the graph.
 
 
 def generate_review(
-    graph: "CodeGraph",
+    graph: CodeGraph,
     codemind_dir: Path,
     api_key: str,
     force: bool = False,
@@ -258,7 +257,7 @@ Keep it practical and under 500 words. Be specific about actual component names.
 
 
 def generate_brief(
-    graph: "CodeGraph",
+    graph: CodeGraph,
     codemind_dir: Path,
     api_key: str,
     force: bool = False,
@@ -335,7 +334,7 @@ Keep it under 200 words. Be specific about component names from the graph.
 
 
 def predict_impact(
-    graph: "CodeGraph",
+    graph: CodeGraph,
     component: str,
     api_key: str,
 ) -> str:

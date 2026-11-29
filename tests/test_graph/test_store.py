@@ -7,8 +7,8 @@ import pytest
 
 from codemind.core.graph import (
     EDGE_INJECTS,
-    NODE_SERVICE,
     NODE_ENTITY,
+    NODE_SERVICE,
     CodeGraph,
     GraphEdge,
     GraphNode,
@@ -149,7 +149,8 @@ class TestIsGraphStale:
         graph = cm / "graph.json"
         graph.write_text("{}", encoding="utf-8")
         # Bump graph mtime to be strictly newer than src
-        import os, time
+        import os
+        import time
         time.sleep(0.01)
         os.utime(graph, None)
         assert not is_graph_stale(tmp_path, cm)
@@ -159,7 +160,7 @@ class TestIsGraphStale:
         cm = self._codemind_dir(tmp_path)
         graph = cm / "graph.json"
         graph.write_text("{}", encoding="utf-8")
-        import os, time
+        import time
         time.sleep(0.01)
         src = tmp_path / "Bar.java"
         src.write_text("class Bar {}", encoding="utf-8")

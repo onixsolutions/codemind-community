@@ -9,7 +9,6 @@ from codemind.analyzer.dependency_analyzer import AnalyzedDependency, Dependency
 from codemind.core.config import CodemindConfig, TechStackConfig
 from codemind.knowledge.architecture import ArchitectureGenerator
 
-
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
 

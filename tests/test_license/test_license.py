@@ -13,15 +13,14 @@ from unittest.mock import patch
 
 import yaml
 
+from codemind.license.client import LicenseClient, _local_free
 from codemind.license.keygen import generate_trial_key, is_valid_key, key_payload
 from codemind.license.license import (
-    LicenseManager,
-    LicenseState,
     FEATURE_AI_ENRICHMENT_BYOK,
     FREE_FEATURES,
+    LicenseManager,
+    LicenseState,
 )
-from codemind.license.client import LicenseClient, _local_free
-
 
 # ═══════════════════════════════════════════════════════════════
 # Keygen tests

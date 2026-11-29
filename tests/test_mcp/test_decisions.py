@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from codemind.mcp.decisions import get_decisions, record_decision
-
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 

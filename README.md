@@ -1,5 +1,9 @@
 # CodeMind
 
+[![CI](https://github.com/onixsolutions/codemind-community/actions/workflows/ci.yml/badge.svg)](https://github.com/onixsolutions/codemind-community/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/codemind-sh)](https://pypi.org/project/codemind-sh/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 **Your codebase finally knows what connects to what — and it never leaves your machine.**
 
 CodeMind is a local-first knowledge graph for software projects. It lives inside your project as `.codemind/` (like `.git/`) and builds a precise, always-current graph of every component and every typed connection. When you use AI coding tools (Claude Code, Cursor, Copilot), CodeMind exposes 11 structural MCP tools — so the AI answers *"what calls X?"*, *"what breaks if I change Y?"*, and *"which Angular service calls `/api/offers`?"* with facts from the graph, not guesses.

@@ -22,17 +22,14 @@ from codemind.core.graph import (
     EDGE_CALLS,
     EDGE_EXTENDS,
     EDGE_IMPLEMENTS,
-    EDGE_IMPORTS,
     EDGE_INJECTS,
     NODE_CONTROLLER,
     NODE_ENTITY,
     NODE_REPOSITORY,
     NODE_SERVICE,
     CodeGraph,
-    GraphEdge,
     GraphNode,
 )
-
 
 # ── Result types ──────────────────────────────────────────────────────────────
 
@@ -231,7 +228,7 @@ def find_for_task(graph: CodeGraph, description: str) -> TaskResult:
 
     # Gap analysis: look for disconnected services relevant to the task
     top_nodes = {fc.node.id for fc in matches[:5]}
-    words = _keywords(description)
+    _keywords(description)
 
     for fc in matches[:5]:
         conns = get_connections(graph, fc.node.id)

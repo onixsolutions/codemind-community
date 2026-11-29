@@ -11,22 +11,18 @@ import pytest
 
 from codemind.mcp.connect import (
     TOOL_CLAUDE_CODE,
-    TOOL_CURSOR,
     TOOL_CLAUDE_DESKTOP,
+    TOOL_CURSOR,
     ConnectResult,
     _codemind_exe,
-    _merge_entry,
     _mcp_entry,
+    _merge_entry,
     connect_all,
     connect_claude_code,
-    connect_cursor,
     connect_claude_desktop,
+    connect_cursor,
     detected_tools,
-    is_claude_code_installed,
-    is_cursor_installed,
-    is_claude_desktop_installed,
 )
-
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 

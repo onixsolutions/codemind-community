@@ -5,26 +5,23 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
+from codemind.ai.pro_features import (
+    _cache_key,
+    _graph_summary,
+    generate_brief,
+    generate_review,
+    predict_impact,
+)
 from codemind.core.graph import (
-    CodeGraph,
-    GraphEdge,
-    GraphNode,
     EDGE_INJECTS,
     NODE_CONTROLLER,
     NODE_ENTITY,
     NODE_REPOSITORY,
     NODE_SERVICE,
+    CodeGraph,
+    GraphEdge,
+    GraphNode,
 )
-from codemind.ai.pro_features import (
-    _graph_summary,
-    _cache_key,
-    generate_review,
-    generate_brief,
-    predict_impact,
-)
-
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 

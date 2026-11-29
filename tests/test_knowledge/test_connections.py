@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
-
 from codemind.core.config import CodemindConfig
 from codemind.knowledge.connections import ConnectionsGenerator
 from codemind.knowledge.index_builder import ComponentEntry, ProjectIndex
-
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

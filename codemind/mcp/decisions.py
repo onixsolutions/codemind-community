@@ -10,7 +10,7 @@ These functions have no MCP dependency and can be unit-tested directly.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 _DECISIONS_DIR = "decisions"
@@ -39,7 +39,7 @@ def record_decision(
     decisions_dir = codemind_dir / _DECISIONS_DIR
     decisions_dir.mkdir(exist_ok=True)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     date_str = now.strftime("%Y-%m-%d")
     time_str = now.strftime("%H%M")
     slug = re.sub(r"[^a-z0-9]+", "-", summary.lower())[:40].strip("-")

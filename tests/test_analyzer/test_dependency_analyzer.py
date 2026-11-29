@@ -16,7 +16,6 @@ from codemind.analyzer.dependency_analyzer import (
     _strip_version_prefix,
 )
 
-
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
 

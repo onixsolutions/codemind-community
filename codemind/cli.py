@@ -3,21 +3,20 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt, Confirm
+from rich.prompt import Confirm, Prompt
 from rich.tree import Tree
-from rich import print as rprint
 
 from codemind import __version__
-from codemind.core.config import CodemindConfig, StructureConfig, TechStackConfig
-from codemind.core.project import CodemindProject
+from codemind.core.config import CodemindConfig, TechStackConfig
 from codemind.core.constants import CODEMIND_DIR
-from codemind.license.license import LicenseManager
+from codemind.core.project import CodemindProject
 from codemind.license.client import LicenseClient
+from codemind.license.license import LicenseManager
 from codemind.license.pricing import (
     GITHUB_REPO_URL,
     donation_info,
@@ -25,6 +24,9 @@ from codemind.license.pricing import (
     refresh_pricing_cache,
 )
 from codemind.license.state import get_flag, set_flag
+
+if TYPE_CHECKING:
+    from codemind.core.graph import CodeGraph
 
 # ── App Setup ──
 app = typer.Typer(
@@ -113,7 +115,7 @@ def version_callback(value: bool) -> None:
 
 @app.callback()
 def main(
-    version: Optional[bool] = typer.Option(
+    version: bool | None = typer.Option(
         None, "--version", "-v", help="Show version.", callback=version_callback, is_eager=True
     ),
 ) -> None:
@@ -126,8 +128,8 @@ def main(
 # ══════════════════════════════════════
 @app.command()
 def init(
-    path: Optional[Path] = typer.Argument(None, help="Project directory (default: current)"),
-    name: Optional[str] = typer.Option(None, "--name", "-n", help="Project name"),
+    path: Path | None = typer.Argument(None, help="Project directory (default: current)"),
+    name: str | None = typer.Option(None, "--name", "-n", help="Project name"),
     non_interactive: bool = typer.Option(False, "--yes", "-y", help="Skip prompts, use defaults"),
 ) -> None:
     """Initialize CodeMind in a project directory.
@@ -288,7 +290,7 @@ def init(
     console.print(tree)
 
     # ── Auto-connect AI tools ─────────────────────────────────────────────────
-    from codemind.mcp.connect import connect_all, detected_tools
+    from codemind.mcp.connect import connect_all
     _connect_results = connect_all(project_root)
     console.print()
     if _connect_results:
@@ -333,7 +335,7 @@ def init(
 # ══════════════════════════════════════
 @app.command()
 def status(
-    path: Optional[Path] = typer.Argument(None, help="Project directory"),
+    path: Path | None = typer.Argument(None, help="Project directory"),
 ) -> None:
     """Show CodeMind project status and overview."""
     project = _get_project(path)
@@ -485,7 +487,7 @@ def support() -> None:
 # ══════════════════════════════════════
 @app.command()
 def scan(
-    path: Optional[Path] = typer.Argument(None, help="Project directory (default: current)"),
+    path: Path | None = typer.Argument(None, help="Project directory (default: current)"),
 ) -> None:
     """Analyze codebase and build the knowledge graph (graph.json).
 
@@ -561,10 +563,10 @@ def scan(
 
     # ── Cross-layer routing enrichment (fullstack projects) ──────────────────
     if project.config.structure.project_type == "fullstack" or _has_fullstack_signals(graph):
-        from codemind.router.route_extractor import enrich_graph_with_routes
+        from codemind.graph.store import GraphStore
         from codemind.router.call_extractor import enrich_graph_with_api_calls
         from codemind.router.linker import create_cross_layer_edges, route_first_link
-        from codemind.graph.store import GraphStore
+        from codemind.router.route_extractor import enrich_graph_with_routes
 
         _routes_added = enrich_graph_with_routes(graph, project.root)
         _calls_added = enrich_graph_with_api_calls(graph, project.root)
@@ -593,7 +595,7 @@ def scan(
     nodes = stats.get("total_nodes", 0)
     edges = stats.get("total_edges", 0)
 
-    console.print(f"  [green]✓[/green] graph.json built")
+    console.print("  [green]✓[/green] graph.json built")
     console.print()
     console.print("  [bold]Graph summary[/bold]")
     console.print(f"    Components (nodes): [cyan]{nodes:,}[/cyan]")
@@ -632,7 +634,7 @@ def scan(
 # ══════════════════════════════════════
 @app.command()
 def watch(
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
 ) -> None:
     """Watch for file changes and keep graph.json current.
 
@@ -647,7 +649,6 @@ def watch(
     import time
     from datetime import datetime
 
-    from codemind.core.graph import CodeGraph
     from codemind.graph.store import GraphStore
     from codemind.watcher.handler import CodeMindWatcher
 
@@ -707,7 +708,7 @@ def watch(
 @app.command()
 def context(
     query: str = typer.Argument(..., help="What you want to do (e.g., 'add user authentication')"),
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     clipboard: bool = typer.Option(False, "--clipboard", "-c", help="Copy to clipboard"),
     tokens: int = typer.Option(8000, "--tokens", "-t", help="Max token budget"),
 ) -> None:
@@ -750,7 +751,7 @@ def context(
 @app.command()
 def note(
     text: str = typer.Argument(..., help="Quick annotation to add"),
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
 ) -> None:
     """Add a quick note/annotation to DECISIONS.md."""
     project = _get_project(path)
@@ -765,7 +766,7 @@ def note(
     with open(decisions_path, "a", encoding="utf-8") as f:
         f.write(entry)
 
-    console.print(f"  [green]✓[/green] Note added to DECISIONS.md")
+    console.print("  [green]✓[/green] Note added to DECISIONS.md")
 
 
 # ══════════════════════════════════════
@@ -773,16 +774,16 @@ def note(
 # ══════════════════════════════════════
 @app.command()
 def decide(
-    summary: Optional[str] = typer.Argument(None, help="One-line summary of what was done"),
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
-    components: Optional[str] = typer.Option(
+    summary: str | None = typer.Argument(None, help="One-line summary of what was done"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
+    components: str | None = typer.Option(
         None, "--components", "-c",
         help="Comma-separated component names (e.g. 'KpiAlertService,EmailService')",
     ),
-    reason: Optional[str] = typer.Option(
+    reason: str | None = typer.Option(
         None, "--reason", "-r", help="Business reason for the decision"
     ),
-    pattern_notes: Optional[str] = typer.Option(
+    pattern_notes: str | None = typer.Option(
         None, "--pattern", help="Optional pattern notes"
     ),
 ) -> None:
@@ -796,8 +797,8 @@ def decide(
 
       codemind decide   (interactive — will prompt for all fields)
     """
-    from codemind.mcp.decisions import record_decision
     from codemind.graph.store import GraphStore
+    from codemind.mcp.decisions import record_decision
 
     project = _get_project(path)
 
@@ -865,9 +866,9 @@ def decide(
 # ══════════════════════════════════════
 @app.command()
 def decisions(
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     limit: int = typer.Option(5, "--limit", "-n", help="Number of decisions to show"),
-    show: Optional[str] = typer.Option(
+    show: str | None = typer.Option(
         None, "--show", "-s",
         help="Show full content of a decision by filename or slug (partial match ok)",
     ),
@@ -883,6 +884,7 @@ def decisions(
       codemind decisions --show kpi-threshold   (show a specific decision)
     """
     from rich.markdown import Markdown
+
     from codemind.mcp.decisions import get_decisions
 
     project = _get_project(path)
@@ -972,10 +974,10 @@ def decisions(
 @app.command()
 def query(
     description: str = typer.Argument(..., help="What you want to know or build"),
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
-    component: Optional[str] = typer.Option(None, "--connections", "-c",
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
+    component: str | None = typer.Option(None, "--connections", "-c",
                                              help="Show connections for a specific component"),
-    impact: Optional[str] = typer.Option(None, "--impact", "-i",
+    impact: str | None = typer.Option(None, "--impact", "-i",
                                           help="Show impact analysis for a specific component"),
     pattern: bool = typer.Option(False, "--pattern", help="Show the best existing module pattern"),
 ) -> None:
@@ -992,6 +994,7 @@ def query(
       codemind query "" --pattern
     """
     from rich.markdown import Markdown
+
     from codemind.graph.store import GraphStore
     from codemind.mcp.tools import (
         tool_find_for_task,
@@ -1039,7 +1042,7 @@ def query(
 # ══════════════════════════════════════
 @app.command()
 def serve(
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
 ) -> None:
     """Start the MCP server for AI tool integration (Claude Code, Cursor, etc.).
 
@@ -1058,6 +1061,7 @@ def serve(
       }
     """
     import asyncio
+
     from codemind.mcp.server import run_server
 
     project = _get_project(path)
@@ -1087,7 +1091,7 @@ def serve(
 @app.command()
 def show(
     what: str = typer.Argument(..., help="'architecture' or a module name"),
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
 ) -> None:
     """Show a generated knowledge file.
 
@@ -1160,7 +1164,7 @@ def show(
 def scaffold(
     what: str = typer.Argument(..., help="module | service | api | component"),
     name: str = typer.Argument(..., help="Name (e.g. KpiAlert, Attendance)"),
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     dry_run: bool = typer.Option(False, "--dry-run", "-d", help="Preview without writing"),
     force: bool = typer.Option(False, "--force", "-f", help="Overwrite existing files"),
 ) -> None:
@@ -1261,7 +1265,7 @@ def scaffold(
 # ══════════════════════════════════════
 @app.command()
 def check(
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     quick: bool = typer.Option(False, "--quick", help="Fast checks only (naming + layer violations)"),
     pre_commit: bool = typer.Option(False, "--pre-commit", help="Git hook mode: exit 1 on errors"),
 ) -> None:
@@ -1282,7 +1286,6 @@ def check(
     Use --quick for fast pre-save checks (naming + layer only).
     Use --pre-commit as a git hook to block bad commits.
     """
-    from rich.table import Table
 
     from codemind.graph.store import GraphStore
     from codemind.health.checker import HealthChecker
@@ -1366,7 +1369,7 @@ def check(
     console.print()
 
 
-def _warn_if_stale(project: "CodemindProject") -> None:
+def _warn_if_stale(project: CodemindProject) -> None:
     """Print a warning when graph.json is older than the newest source file."""
     from codemind.graph.store import is_graph_stale
     if is_graph_stale(project.root, project.codemind_dir):
@@ -1401,7 +1404,7 @@ def _require_api_key() -> str:
 
 @app.command()
 def review(
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     force: bool = typer.Option(False, "--force", "-f", help="Regenerate even if cached"),
 ) -> None:
     """AI Architectural Review — analyse risks and patterns from the graph.
@@ -1456,7 +1459,7 @@ def review(
 
 @app.command()
 def brief(
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     force: bool = typer.Option(False, "--force", "-f", help="Regenerate even if cached"),
 ) -> None:
     """AI Onboarding Brief — new-developer guide generated from the graph.
@@ -1512,7 +1515,7 @@ def brief(
 @app.command()
 def impact(
     component: str = typer.Argument(..., help="Component name (simple or fully-qualified)"),
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     ai: bool = typer.Option(False, "--ai", help="Add AI risk assessment (requires API key)"),
 ) -> None:
     """Impact analysis — what breaks if a component changes.
@@ -1576,9 +1579,9 @@ def impact(
 # ══════════════════════════════════════
 @app.command()
 def connect(
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     global_mode: bool = typer.Option(False, "--global", "-g", help="Register globally (~/.claude/settings.json etc.)"),
-    tool: Optional[str] = typer.Option(None, "--tool", "-t", help="Specific tool: claude, cursor, claude_desktop (default: all detected)"),
+    tool: str | None = typer.Option(None, "--tool", "-t", help="Specific tool: claude, cursor, claude_desktop (default: all detected)"),
 ) -> None:
     """Register CodeMind as an MCP server with your AI coding tools.
 
@@ -1598,7 +1601,6 @@ def connect(
     from codemind.mcp.connect import (
         connect_all,
         detected_tools,
-        TOOL_CLAUDE_CODE, TOOL_CURSOR, TOOL_CLAUDE_DESKTOP,
     )
 
     project_root = (path or Path.cwd()).resolve()
@@ -1651,7 +1653,7 @@ def connect(
 
 @app.command("install-hook")
 def install_hook(
-    path: Optional[Path] = typer.Option(None, "--path", "-p", help="Project directory"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     uninstall: bool = typer.Option(False, "--uninstall", help="Remove the pre-commit hook"),
 ) -> None:
     """Install (or remove) codemind as a git pre-commit hook.
@@ -1780,7 +1782,7 @@ def _find_all(root: Path, filename: str, max_depth: int = 5) -> list[Path]:
     return results
 
 
-def _get_project(path: Optional[Path] = None) -> CodemindProject:
+def _get_project(path: Path | None = None) -> CodemindProject:
     """Find and validate a CodeMind project."""
     if path:
         project = CodemindProject(path)
@@ -1924,7 +1926,7 @@ _FRONTEND_HINTS = ("frontend", "client", "web", "ui", "app", "angular", "react",
 _BACKEND_HINTS = ("backend", "server", "api", "service", "java", "spring")
 
 
-def _has_fullstack_signals(graph: "CodeGraph") -> bool:
+def _has_fullstack_signals(graph: CodeGraph) -> bool:
     """Return True if the graph looks like a fullstack project.
 
     Detects:

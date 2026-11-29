@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 from codemind.core.config import CodemindConfig
 from codemind.core.constants import (
     CODEMIND_DIR,
     CONFIG_FILE,
     GRAPH_FILE,
-    MODULES_DIR,
-    TEMPLATES_DIR,
-    TASKS_DIR,
     KNOWLEDGE_FILES,
+    MODULES_DIR,
+    TASKS_DIR,
+    TEMPLATES_DIR,
 )
 
 
@@ -24,7 +23,7 @@ class CodemindProject:
         self.root = project_root.resolve()
         self.codemind_dir = self.root / CODEMIND_DIR
         self.config_path = self.codemind_dir / CONFIG_FILE
-        self._config: Optional[CodemindConfig] = None
+        self._config: CodemindConfig | None = None
 
     @property
     def config(self) -> CodemindConfig:
@@ -172,7 +171,7 @@ class CodemindProject:
         return content
 
     @classmethod
-    def find_project(cls, start_path: Optional[Path] = None) -> Optional[CodemindProject]:
+    def find_project(cls, start_path: Path | None = None) -> CodemindProject | None:
         """Walk up from start_path to find a .codemind/ directory."""
         path = (start_path or Path.cwd()).resolve()
 

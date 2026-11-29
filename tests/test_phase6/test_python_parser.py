@@ -5,8 +5,6 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
-import pytest
-
 from codemind.core.graph import (
     EDGE_EXTENDS,
     EDGE_INJECTS,
@@ -16,20 +14,20 @@ from codemind.core.graph import (
     NODE_REPOSITORY,
     NODE_SERVICE,
 )
+from codemind.parser.base import ParseResult
 from codemind.parser.python_parser import PythonParser
-
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 
-def _parse(src: str, filename: str = "test.py", root: str = ".") -> "ParseResult":
+def _parse(src: str, filename: str = "test.py", root: str = ".") -> ParseResult:
     parser = PythonParser()
     tmp = Path("/tmp") / filename
     tmp.write_text(textwrap.dedent(src), encoding="utf-8")
     return parser.parse(tmp, Path(root))
 
 
-def _parse_file(path: Path, root: Path) -> "ParseResult":
+def _parse_file(path: Path, root: Path) -> ParseResult:
     return PythonParser().parse(path, root)
 
 

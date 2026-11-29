@@ -17,9 +17,9 @@ from typing import Any
 
 from codemind.license.keygen import generate_trial_key
 from codemind.license.license import (
+    FREE_FEATURES,
     LicenseManager,
     LicenseState,
-    FREE_FEATURES,
 )
 
 _TIMEOUT = 5   # seconds — fast enough for CLI startup, long enough to work on slow VPS

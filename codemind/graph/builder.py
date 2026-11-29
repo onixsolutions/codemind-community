@@ -20,14 +20,18 @@ from __future__ import annotations
 
 import fnmatch
 import os
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
-from typing import Callable
+from typing import TYPE_CHECKING
 
-from codemind.core.graph import CodeGraph, GraphEdge, GraphNode
+from codemind.core.graph import CodeGraph, GraphEdge
 from codemind.graph.store import GraphStore
 from codemind.parser.base import ParseResult
 from codemind.parser.registry import ParserRegistry
+
+if TYPE_CHECKING:
+    from codemind.ai.enricher import EnrichmentResult
 
 # Directories / patterns always excluded from scanning
 _DEFAULT_EXCLUDE: frozenset[str] = frozenset({
@@ -176,7 +180,7 @@ class GraphBuilder:
         # Metadata
         graph.languages = sorted({n.language for n in graph.nodes.values()})
         graph.frameworks = _detect_frameworks(project_root)
-        graph.scanned_at = datetime.now(timezone.utc).isoformat()
+        graph.scanned_at = datetime.now(UTC).isoformat()
 
         self._store.save(graph, codemind_dir)
         return graph
@@ -294,7 +298,7 @@ def _run_stack_discovery(
     graph: CodeGraph,
     project_root: Path,
     supported_extensions: set[str],
-    progress: "Callable[[str], None]",
+    progress: Callable[[str], None],
 ) -> list:
     """Run StackLearner for unsupported file types; returns list of DiscoveryResult."""
     try:
@@ -330,11 +334,11 @@ def _count_unsupported_files(project_root: Path, supported_extensions: set[str])
 def _run_ai_enrichment(
     graph: CodeGraph,
     project_root: Path,
-    progress: "Callable[[str], None]",
-) -> "EnrichmentResult | None":
+    progress: Callable[[str], None],
+) -> EnrichmentResult | None:
     """Run gap detection + AI enrichment; returns None on any error."""
     try:
-        from codemind.ai.enricher import AIEnricher, EnrichmentResult
+        from codemind.ai.enricher import AIEnricher
         from codemind.parser.gap_detector import GapDetector
         from codemind.parser.rule_cache import RuleCache
 
@@ -413,9 +417,9 @@ def _reenrich_cross_layer(graph: CodeGraph, project_root: Path) -> None:
         return
 
     try:
-        from codemind.router.route_extractor import enrich_graph_with_routes
         from codemind.router.call_extractor import enrich_graph_with_api_calls
         from codemind.router.linker import create_cross_layer_edges, route_first_link
+        from codemind.router.route_extractor import enrich_graph_with_routes
 
         enrich_graph_with_routes(graph, project_root)
         enrich_graph_with_api_calls(graph, project_root)

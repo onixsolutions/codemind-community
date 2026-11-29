@@ -1,24 +1,24 @@
 """Tests for CodeMind CLI and core functionality."""
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch, PropertyMock
+from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
 
 from codemind.cli import app
-from codemind.license.license import LicenseState, FREE_FEATURES
 from codemind.core.config import CodemindConfig
-from codemind.core.project import CodemindProject
 from codemind.core.constants import CODEMIND_DIR, KNOWLEDGE_FILES
 from codemind.core.graph import (
-    CodeGraph,
-    GraphEdge,
-    GraphNode,
     EDGE_INJECTS,
     NODE_CONTROLLER,
     NODE_REPOSITORY,
     NODE_SERVICE,
+    CodeGraph,
+    GraphEdge,
+    GraphNode,
 )
+from codemind.core.project import CodemindProject
+from codemind.license.license import FREE_FEATURES, LicenseState
 
 runner = CliRunner()
 
@@ -857,7 +857,7 @@ class TestSupportCommand:
 
     def test_support_works_offline_with_paypal_url(self) -> None:
         """No cache + unreachable server → bundled default still renders."""
-        from codemind.license.pricing import DEFAULT_DONATION_URL, GITHUB_REPO_URL
+        from codemind.license.pricing import DEFAULT_DONATION_URL
 
         result = runner.invoke(app, ["support"])
         assert result.exit_code == 0

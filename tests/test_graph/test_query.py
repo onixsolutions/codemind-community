@@ -1,6 +1,5 @@
 """Tests for the graph query engine — connections, impact, find, pattern."""
 
-import pytest
 
 from codemind.core.graph import (
     EDGE_CALLS,
@@ -18,12 +17,10 @@ from codemind.core.graph import (
 )
 from codemind.graph.query import (
     find_components,
-    find_for_task,
     get_connections,
     get_domain_pattern,
     impact_of,
 )
-
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

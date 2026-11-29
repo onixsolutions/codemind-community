@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-import pytest
-
 from codemind.core.graph import (
-    CodeGraph,
-    GraphEdge,
-    GraphNode,
     EDGE_INJECTS,
     NODE_CONTROLLER,
     NODE_ENTITY,
     NODE_REPOSITORY,
     NODE_SERVICE,
+    CodeGraph,
+    GraphEdge,
+    GraphNode,
 )
 from codemind.health.checker import HealthChecker, HealthReport, HealthViolation
 from codemind.health.dependency_check import DomainCompletenessCheck, OrphanCheck
 from codemind.health.pattern_check import LayerViolationCheck, NamingCheck
 from codemind.health.test_coverage import TestCoverageCheck
-
 
 # ── Graph builder helpers ──────────────────────────────────────────────────────
 

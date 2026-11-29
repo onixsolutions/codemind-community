@@ -1,6 +1,5 @@
 """Tests for ContextEngine — context assembly for AI tools."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -20,7 +19,6 @@ from codemind.knowledge.index_builder import (
     IndexBuilder,
     ProjectIndex,
 )
-
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

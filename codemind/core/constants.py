@@ -1,6 +1,5 @@
 """Shared constants for CodeMind."""
 
-from pathlib import Path
 
 # Directory names
 CODEMIND_DIR = ".codemind"

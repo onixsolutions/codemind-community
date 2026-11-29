@@ -9,16 +9,14 @@ from pathlib import Path
 import pytest
 
 from codemind.core.graph import (
+    EDGE_CALLS,
+    EDGE_INJECTS,
+    NODE_CLASS,
+    NODE_CONTROLLER,
+    NODE_SERVICE,
     CodeGraph,
     GraphEdge,
     GraphNode,
-    EDGE_INJECTS,
-    EDGE_CALLS,
-    NODE_SERVICE,
-    NODE_CONTROLLER,
-    NODE_ENTITY,
-    NODE_REPOSITORY,
-    NODE_CLASS,
 )
 from codemind.knowledge.generator import (
     KnowledgeGenerator,
@@ -26,7 +24,6 @@ from codemind.knowledge.generator import (
     _generate_module_md,
     group_nodes_by_domain,
 )
-
 
 # ── Shared fixture ────────────────────────────────────────────────────────────
 

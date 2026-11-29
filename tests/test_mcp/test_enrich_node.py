@@ -5,11 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from codemind.core.graph import CodeGraph, GraphNode
 from codemind.mcp.tools import tool_enrich_node
-
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -43,7 +40,7 @@ def _make_graph(tmp_path: Path) -> tuple[CodeGraph, Path]:
 class TestToolEnrichNode:
     def test_saves_notes_to_node_metadata(self, tmp_path: Path) -> None:
         graph, codemind_dir = _make_graph(tmp_path)
-        result = tool_enrich_node(graph, codemind_dir, "EmailService", "Sends via SMTP port 587")
+        tool_enrich_node(graph, codemind_dir, "EmailService", "Sends via SMTP port 587")
         node = graph.nodes["com.app.service.EmailService"]
         assert node.metadata["ai_notes"] == "Sends via SMTP port 587"
 
