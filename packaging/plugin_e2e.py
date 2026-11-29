@@ -31,6 +31,23 @@ def annotate(kind: str, text: str) -> None:
         print(f"::{kind} title=plugin end to end {sys.platform}::{body[-3000:]}", flush=True)
 
 
+def launcher_output(market: Path, project: Path, env: dict[str, str]) -> str:
+    """Run the plugin's launcher directly with no input and return what it printed."""
+    bin_dir = market / "plugin" / "bin"
+    if sys.platform == "win32":
+        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+               "-File", str(bin_dir / "codemind-mcp.ps1"), str(project)]
+    else:
+        cmd = ["sh", str(bin_dir / "codemind-mcp"), str(project)]
+    env = dict(env, CLAUDE_PLUGIN_DATA=str(market / "data-by-hand"))
+    try:
+        out = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                             encoding="utf-8", errors="replace", timeout=120)
+        return f"exit {out.returncode}\nstdout: {out.stdout[-600:]}\nstderr: {out.stderr[-1500:]}"
+    except subprocess.TimeoutExpired as exc:
+        return f"still running after 120s (so it started)\nstderr: {(exc.stderr or b'')[-1500:]!r}"
+
+
 def main() -> None:
     archive = Path(sys.argv[1]).resolve()
     version = archive.name.split("-")[1]
@@ -94,7 +111,7 @@ def main() -> None:
                     # 30 s limit. The download must still be in place for the next connection.
                     continue
                 if "Connected" not in line:
-                    raise SystemExit(f"FAIL: {attempt}\n{health}")
+                    raise SystemExit(f"FAIL: {attempt}\n{health}\n--- launcher run by hand:\n{launcher_output(market, project, env)}")
                 cached = [p for p in (root / "claude-config").rglob("codemind*") if p.is_file() and p.parent.name == "codemind" and p.parent.parent.name == version]
                 if not cached:
                     raise SystemExit(f"FAIL: {attempt}: no downloaded program under the plugin data folder")
