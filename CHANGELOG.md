@@ -2,6 +2,35 @@
 
 All notable changes to CodeMind are documented here.
 
+## 0.2.1 — Unreleased
+
+### Fixed
+- **`codemind serve` crashed on fresh installs.** Version 2 of the MCP SDK removed
+  the server API CodeMind uses, and the dependency allowed it. The SDK is now capped
+  below 2.0.
+- **Callers survive a class move.** Edges from other files no longer point at a node
+  ID that has been removed; they re-attach when the class reappears, including in a
+  different package.
+- **The watcher now follows scan's rules.** Python files are live-updated (they were
+  not), and `node_modules` and build output are ignored (they were re-parsed).
+- **Parse failures are reported.** `scan` lists files it could not parse instead of
+  dropping them silently.
+- **`scan.exclude` in `config.yml` works.** It was never read. One exclude list is now
+  used by scan, the watcher, the analyzers and file search.
+
+### Changed
+- **No server, no install key, no email prompt.** CodeMind makes no network calls of
+  its own. The license layer is removed entirely; `config.yml` no longer carries a
+  project id. The donation link is a plain link in `codemind support`.
+- **AI enrichment is opt-in.** `scan` used to send the source of unconnected files to
+  Anthropic whenever `ANTHROPIC_API_KEY` was set. It now does so only with
+  `scan --ai` or `ai.enrich: true`.
+- **`ai.model` and `ai.api_key_env` in `config.yml` are honoured** by every AI feature.
+
+### Internal
+- CI on every push and pull request (Linux, macOS; Windows informational).
+- Tests for the MCP server and the watcher; tests fail on any network connection.
+
 ## 0.2.0 — Free & open source (2026-07-07)
 
 The "free pivot": CodeMind is now free and open source (MIT), with no paywall,

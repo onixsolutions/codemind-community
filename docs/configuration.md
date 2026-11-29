@@ -3,7 +3,7 @@
 CodeMind keeps everything on your machine. There are two locations:
 
 - **Per-project:** `.codemind/` inside each project (config, graph, generated docs).
-- **Per-user:** `~/.codemind/` (a small anonymous install identity — no project data).
+- **Per-user:** `~/.codemind/state.json` (one flag, so the donation note shows only once).
 
 ---
 
@@ -16,7 +16,6 @@ project:
   name: KPI System
   description: Faculty KPI performance platform
   version: 1.0.0
-  id: 3f2b8c1a-...           # auto-generated UUID identifying this project
 
 tech_stack:
   backend:
@@ -42,8 +41,9 @@ conventions:
 
 ai:
   provider: anthropic
-  model: claude-sonnet-4-5-20250929
-  api_key_env: CLAUDE_API_KEY
+  model: claude-haiku-4-5          # model used by every AI feature
+  api_key_env: ANTHROPIC_API_KEY   # environment variable that holds your key
+  enrich: false                    # true = `scan` also runs AI enrichment (see below)
   max_tokens_per_analysis: 4096
   context_token_budget: 8000
 
@@ -77,8 +77,7 @@ structure:
 
 ### Sections
 
-- **`project`** — name, description, version, and a stable `id` (UUID). The `id` is
-  generated on first save; keep it — re-init preserves it.
+- **`project`** — name, description and version.
 - **`tech_stack`** — auto-detected at `init`; used by scaffold templates and docs.
 - **`conventions`** — naming and API conventions the scaffold engine follows.
 - **`ai`** — model settings for the optional AI commands (see BYOK below).
@@ -98,16 +97,9 @@ or vendored code (the defaults already cover `node_modules`, `target`, `dist`,
 
 ## `~/.codemind/` (per-user)
 
-A small user-level directory, independent of any project:
-
-- `license.yml` — an **anonymous install identity** (an install key plus an optional
-  email). CodeMind is free; nothing is gated on this. It exists only so an install can
-  be recognized and, if you opted in with an email, recovered. It is created
-  best-effort and works fully offline.
-- `pricing.json` / `state.json` — cached donation/config info and one-time UI flags
-  (e.g. so the donation note is shown only once, ever).
-
-You can delete `~/.codemind/` at any time; it is re-created on the next run.
+One file, `state.json`, holding a single flag so the one-time donation note after your
+first `init` is never shown again. No account, no key, no identifier. You can delete
+it at any time.
 
 ---
 
@@ -121,10 +113,23 @@ directly. Set the key in your environment:
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-`ANTHROPIC_API_KEY` is the variable the CLI reads. (The `ai.api_key_env` field in
-`config.yml` is informational; the AI commands look up `ANTHROPIC_API_KEY`.) Without a
-key, everything else — `init`, `scan`, `query`, `scaffold`, `check`, MCP tools — works
-normally.
+The variable name and the model come from the `ai` section of `config.yml`
+(`ai.api_key_env`, `ai.model`). Without a key, everything else — `init`, `scan`,
+`query`, `scaffold`, `check`, MCP tools — works normally.
+
+### What AI features send, and when
+
+Nothing is sent unless you run one of these:
+
+| You run | What goes to Anthropic |
+|---------|------------------------|
+| `codemind review`, `codemind brief`, `codemind impact X --ai` | A summary of the graph (component names, types, connections). No source code. |
+| `codemind scan --ai`, or `scan` with `ai.enrich: true` | The source of files the parsers found no connections for, and samples of files in languages without a parser, truncated. |
+
+Having `ANTHROPIC_API_KEY` set does not, by itself, send anything. Inside Claude Code
+or Cursor you do not need a key at all: the assistant you are already using can read
+an unconnected file and record what it finds with the `index_file`, `add_component`
+and `enrich_node` tools.
 
 ---
 
@@ -132,5 +137,6 @@ normally.
 
 - Everything stays on your machine. No cloud database, no telemetry.
 - `graph.json` and `config.yml` are plain, git-diffable files you can commit or ignore.
-- The only network call is a best-effort, non-blocking anonymous install ping (and the
-  optional donation-config fetch) — both fail silently offline.
+- CodeMind makes no network calls of its own: no telemetry, no update check, no
+  account. The only traffic is to Anthropic, with your key, when you run an AI
+  feature listed above.

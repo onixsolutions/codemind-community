@@ -33,7 +33,7 @@ the current directory; where it is an option it is `--path/-p`.
 
 ## `init`
 
-Initialize CodeMind in a project directory. Offline-safe; email optional.
+Initialize CodeMind in a project directory. No account, key or network needed.
 
 ```bash
 codemind init [PATH]
@@ -52,6 +52,13 @@ Analyze the codebase and build/refresh `graph.json`, `ARCHITECTURE.md`, and
 ```bash
 codemind scan [PATH]
 ```
+
+| Option | Description |
+|--------|-------------|
+| `--ai` | Also send the source of unconnected files to Claude, with your own API key, to find missing connections. Off by default. |
+
+Files that fail to parse are listed at the end of the scan.
+Extra exclude patterns go under `scan.exclude` in `config.yml`.
 
 ## `status`
 

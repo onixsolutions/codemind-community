@@ -32,7 +32,7 @@ poetry install --all-extras
 poetry shell
 ```
 
-The `[all]` / `--all-extras` pulls in the optional `anthropic` and `mcp` extras so
+The `[all]` / `--all-extras` pulls in the optional `anthropic` extra so
 you can work on every part of the codebase.
 
 ## Running the tests

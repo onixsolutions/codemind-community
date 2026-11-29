@@ -37,11 +37,7 @@ codemind init
 
 What it does:
 - Creates the `.codemind/` directory (config, knowledge files, templates).
-- On first ever run, sets up a **free anonymous install identity**. This is
-  best-effort and **offline-safe** — if the network is unavailable, init still
-  succeeds and writes everything locally.
-- **Email is optional.** You are asked once, with an easy skip (just press Enter).
-  Email is only used to recover your install key; nothing is required.
+- Needs no account, key or network connection.
 - Auto-detects your tech stack and offers to record it.
 - Auto-connects any detected AI tools (Claude Code, Cursor, Claude Desktop) via MCP.
 

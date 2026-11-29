@@ -18,6 +18,7 @@ CodeMind fixes this — and goes further: it maps every component and connection
 
 ```bash
 pip install codemind-sh
+# or, with nothing to install:  uvx --from codemind-sh codemind --help
 
 cd your-project/
 codemind init
@@ -274,7 +275,7 @@ When `find_components` finds nothing for a Dart / Kotlin / Swift / Go file, Code
 - Your source code — never leaves your machine
 - MCP tools run over local stdio — no network
 
-The optional BYOK AI enricher (gap-filling injection edges) sends only small structural samples to the Claude API and is strictly opt-in via `ANTHROPIC_API_KEY`. All other features — including any-language indexing via `index_file` — run entirely offline using your existing AI tool session.
+CodeMind makes no network calls of its own — no telemetry, no account, no update check. The optional AI features use your own Anthropic key and run only when you ask: `review`, `brief` and `impact --ai` send a summary of the graph; `scan --ai` sends the source of files the parsers could not connect. A key in your environment does not, by itself, send anything. All other features — including any-language indexing via `index_file` — run entirely offline using your existing AI tool session.
 
 ## Community & Support
 
