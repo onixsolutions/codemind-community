@@ -27,7 +27,10 @@ function Get-Binary {
     $line = Get-Content $sums | Where-Object { $_ -match "^[0-9a-f]{64}  $([regex]::Escape($name))$" } | Select-Object -First 1
     if (-not $line) { return $false }
     $want = $line.Substring(0, 64)
-    if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { return $false }
+    # Use the tar that ships with Windows. A GNU tar earlier on PATH (Git Bash) reads "C:\..."
+    # as a remote host name and fails.
+    $tar = Join-Path $env:SystemRoot "System32\tar.exe"
+    if (-not (Test-Path $tar)) { return $false }
 
     $tmp = Join-Path $Data ("bin\.download." + [guid]::NewGuid().ToString("N"))
     try {
@@ -39,7 +42,7 @@ function Get-Binary {
             Say "checksum mismatch for $name; not using it."
             return $false
         }
-        & tar -xzf $archive -C (Join-Path $tmp "out") 2>$null | Out-Null
+        & $tar -xzf $archive -C (Join-Path $tmp "out") 2>$null | Out-Null
         if ($LASTEXITCODE -ne 0) { return $false }
         $final = Join-Path $Data "bin\$Version"
         # Another session may have finished first; either copy is fine.
