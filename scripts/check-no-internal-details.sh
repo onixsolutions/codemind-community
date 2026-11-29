@@ -16,7 +16,7 @@ check() {
   fi
 }
 
-check "IP address literal" '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' '127\.0\.0\.1|0\.0\.0\.0|19\.8\.0\.0'
+check "IP address literal" '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' '127\.0\.0\.1|0\.0\.0\.0|19\.8\.0\.0|192\.0\.2\.[0-9]+'
 check "Server filesystem path" '/var/www|/opt/codemind|/etc/nginx|/etc/systemd'
 check "Shell login" '\b(root|ubuntu|admin)@[A-Za-z0-9.-]+'
 check "Personal mailbox" '@(hotmail|gmail|outlook|yahoo)\.'
