@@ -234,6 +234,9 @@ class GraphBuilder:
         for node in pr.nodes:
             graph.add_node(node)
 
+        # Re-attach edges from other files that reference these nodes by name
+        graph.link_unresolved_targets()
+
         # Add new edges (resolve targets)
         name_to_id = _build_name_index(graph)
         for edge in pr.edges:
@@ -275,12 +278,7 @@ def _walk(root: Path, exclude: set[str]):
 
 def _build_name_index(graph: CodeGraph) -> dict[str, str]:
     """``{simple_name → fully_qualified_id}`` for all nodes in the graph."""
-    index: dict[str, str] = {}
-    for nid, node in graph.nodes.items():
-        # Prefer the first match (don't overwrite if name is ambiguous)
-        if node.name not in index:
-            index[node.name] = nid
-    return index
+    return graph.name_index()
 
 
 def _resolve_target(target: str, name_to_id: dict[str, str]) -> str:

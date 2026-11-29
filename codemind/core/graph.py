@@ -147,15 +147,45 @@ class CodeGraph:
 
         Called by the file watcher before re-parsing a changed file so that
         stale data never accumulates.
+
+        Edges from *other* files that pointed at a removed node are kept, since
+        that code still references the name, but their target is reset from the
+        removed node's ID to its simple name. They no longer point at an ID that
+        does not exist, and :meth:`link_unresolved_targets` re-attaches them if
+        the node comes back (same file re-parsed, or the class moved or was
+        renamed back).
         """
-        stale_ids = {n.id for n in self.nodes.values() if n.file == file_path}
-        for nid in stale_ids:
+        stale = {n.id: n.name for n in self.nodes.values() if n.file == file_path}
+        for nid in stale:
             del self.nodes[nid]
-        self.edges = [
-            e for e in self.edges
-            if e.source not in stale_ids
-        ]
+        self.edges = [e for e in self.edges if e.source not in stale]
+        for edge in self.edges:
+            if edge.target in stale:
+                edge.target = stale[edge.target]
         self._rebuild_indices()
+
+    def name_index(self) -> dict[str, str]:
+        """``{simple name → node ID}``. An ambiguous name maps to its lowest ID."""
+        index: dict[str, str] = {}
+        for nid in sorted(self.nodes):
+            index.setdefault(self.nodes[nid].name, nid)
+        return index
+
+    def link_unresolved_targets(self) -> int:
+        """Point edges whose target is a bare name at the node with that name.
+
+        Returns:
+            The number of edges re-targeted.
+        """
+        index = self.name_index()
+        linked = 0
+        for edge in self.edges:
+            if edge.target not in self.nodes and edge.target in index:
+                edge.target = index[edge.target]
+                linked += 1
+        if linked:
+            self._rebuild_indices()
+        return linked
 
     # ── Query primitives ──────────────────────────────────────────────────────
 
@@ -170,7 +200,8 @@ class CodeGraph:
         result = list(self._edges_to.get(node_id, []))
         # Also match edges that used the simple name as target
         if simple_name != node_id:
-            result += self._edges_to.get(simple_name, [])
+            seen = {id(e) for e in result}
+            result += [e for e in self._edges_to.get(simple_name, []) if id(e) not in seen]
         return result
 
     def resolve(self, query: str) -> GraphNode | None:

@@ -185,3 +185,53 @@ class TestCodeGraph:
         g.remove_file("src/S.java")
         # Indices must be clean
         assert g._edges_from.get(n.id, []) == []
+
+
+class TestEdgeLifecycle:
+    """Inbound edges must never point at a node ID that no longer exists."""
+
+    @staticmethod
+    def _graph() -> CodeGraph:
+        g = CodeGraph.empty("p")
+        g.add_node(GraphNode(id="com.a.Caller", name="Caller", type="service",
+                             language="java", package="com.a", file="src/Caller.java"))
+        g.add_node(GraphNode(id="com.a.Dept", name="Dept", type="service",
+                             language="java", package="com.a", file="src/Dept.java"))
+        g.add_edge(GraphEdge(source="com.a.Caller", target="com.a.Dept", kind="injects"))
+        return g
+
+    def test_deleting_a_file_leaves_no_dangling_target_id(self) -> None:
+        g = self._graph()
+        g.remove_file("src/Dept.java")
+        assert [e.target for e in g.edges] == ["Dept"]
+        assert all(e.target in g.nodes or "." not in e.target for e in g.edges)
+
+    def test_reparsing_the_same_file_restores_the_inbound_edge(self) -> None:
+        g = self._graph()
+        g.remove_file("src/Dept.java")
+        g.add_node(GraphNode(id="com.a.Dept", name="Dept", type="service",
+                             language="java", package="com.a", file="src/Dept.java"))
+        assert g.link_unresolved_targets() == 1
+        assert [e.source for e in g.edges_to("com.a.Dept")] == ["com.a.Caller"]
+
+    def test_moving_a_class_to_another_package_keeps_its_callers(self) -> None:
+        g = self._graph()
+        g.remove_file("src/Dept.java")
+        g.add_node(GraphNode(id="com.b.Dept", name="Dept", type="service",
+                             language="java", package="com.b", file="src/b/Dept.java"))
+        g.link_unresolved_targets()
+        assert [e.source for e in g.edges_to("com.b.Dept")] == ["com.a.Caller"]
+
+    def test_edges_to_never_returns_the_same_edge_twice(self) -> None:
+        g = self._graph()
+        # Force the same edge object into both index buckets.
+        edge = g.edges[0]
+        g._edges_to.setdefault("Dept", []).append(edge)
+        assert len(g.edges_to("com.a.Dept")) == 1
+
+    def test_ambiguous_name_resolves_deterministically(self) -> None:
+        g = CodeGraph.empty("p")
+        for pkg in ("com.z", "com.a", "com.m"):
+            g.add_node(GraphNode(id=f"{pkg}.Util", name="Util", type="class",
+                                 language="java", package=pkg, file=f"{pkg}/Util.java"))
+        assert g.name_index()["Util"] == "com.a.Util"
