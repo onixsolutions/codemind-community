@@ -14,6 +14,7 @@ import functools
 import hashlib
 import http.server
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,6 +53,13 @@ def main() -> None:
         market = root / "market"
         shutil.copytree(ROOT / ".claude-plugin", market / ".claude-plugin")
         shutil.copytree(ROOT / "plugin", market / "plugin")
+        # The committed plugin points at the last published release; test the one just built.
+        for launcher, pattern in (("codemind-mcp", r'^VERSION="[\d.]+"'), ("codemind-mcp.ps1", r'^\$Version = "[\d.]+"')):
+            path = market / "plugin" / "bin" / launcher
+            text = path.read_text(encoding="utf-8")
+            new = re.sub(pattern, lambda m: re.sub(r"[\d.]+", version, m.group(0)), text, count=1, flags=re.M)
+            assert new != text or version in text, f"could not set the version in {launcher}"
+            path.write_bytes(new.encode("utf-8"))
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         (market / "plugin" / "bin" / "checksums.txt").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
 

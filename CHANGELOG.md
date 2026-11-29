@@ -2,6 +2,24 @@
 
 All notable changes to CodeMind are documented here.
 
+## 0.4.0 — unreleased
+
+### Added
+- **No Python needed.** CodeMind now ships as a standalone program for macOS (Apple
+  Silicon and Intel), Linux (x64 and arm64) and Windows (x64), attached to each GitHub
+  Release with SHA-256 checksums.
+- **npm package `codemind-sh`.** `npx codemind-sh serve` or `npm install -g codemind-sh`
+  installs the standalone program for your system.
+- **Install script** for macOS and Linux: `curl -fsSL https://codemind.sh/install.sh | sh`.
+- **The Claude Code plugin has no prerequisites.** On first start it downloads the
+  program for your system and verifies it against a checksum shipped in the plugin.
+  It works on Windows with or without Git Bash.
+
+### Fixed
+- **Crash on Windows consoles that are not UTF-8.** Printing a status symbol raised
+  `UnicodeEncodeError` when output used a legacy code page.
+- `codemind connect` writes a working launch command when run from the standalone program.
+
 ## 0.3.0 — 2026-11-29
 
 ### Added

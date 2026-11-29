@@ -27,8 +27,15 @@ class TestManifests:
     def test_plugin_is_named_codemind(self) -> None:
         assert _json(PLUGIN / ".claude-plugin" / "plugin.json")["name"] == "codemind"
 
-    def test_plugin_version_matches_the_package(self) -> None:
-        assert _json(PLUGIN / ".claude-plugin" / "plugin.json")["version"] == codemind.__version__
+    def test_plugin_version_never_runs_ahead_of_the_package(self) -> None:
+        """The plugin names a published release.
+
+        Its version (and the checksums beside the launchers) move to a new release only after
+        that release's programs exist, so during a release the plugin may be one version behind.
+        """
+        plugin = tuple(map(int, _json(PLUGIN / ".claude-plugin" / "plugin.json")["version"].split(".")))
+        package = tuple(map(int, codemind.__version__.split(".")))
+        assert plugin <= package
 
     def test_marketplace_points_at_the_plugin_folder(self) -> None:
         market = _json(ROOT / ".claude-plugin" / "marketplace.json")

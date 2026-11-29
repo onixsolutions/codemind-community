@@ -35,16 +35,25 @@ to run: the project is indexed in the background the first time, and the graph s
 current as you save files. The plugin also adds `/codemind:impact`,
 `/codemind:trace`, `/codemind:scan` and `/codemind:status`.
 
-The plugin needs CodeMind itself to be runnable. It uses, in order: a `codemind`
-command on your PATH (`pip install -U codemind-sh`, Python 3.11+), or
-[`uv`](https://docs.astral.sh/uv/) (no Python needed — it fetches everything on first
-start), or `pipx`. Standalone binaries with no prerequisites are on the way.
+Nothing else needs to be installed. The first time it starts, the plugin downloads the
+CodeMind program for your system (about 25 MB, macOS, Linux and Windows) from this
+repository's GitHub Release and checks it against the SHA-256 checksum shipped inside the
+plugin. If you already have a new-enough `codemind` on your PATH it uses that instead;
+[`uv`](https://docs.astral.sh/uv/) and `pipx` are fallbacks. On an older machine the very
+first start can take longer than Claude Code waits; if the tools are missing, run `/mcp`
+and reconnect `codemind` once.
 
 ## Quick Start (CLI, any AI tool)
 
+Pick one. Only the last needs Python.
+
 ```bash
-pip install codemind-sh
-# or, with nothing to install:  uvx --from codemind-sh codemind --help
+npx codemind-sh --help                             # Node.js; or: npm install -g codemind-sh
+curl -fsSL https://codemind.sh/install.sh | sh     # macOS and Linux, nothing else needed
+pip install codemind-sh                            # Python 3.11+
+```
+
+```bash
 
 cd your-project/
 codemind init
