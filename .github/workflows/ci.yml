@@ -42,5 +42,5 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - run: pip install -e ".[all]" pytest pytest-cov
+      - run: pip install -e ".[all]" pytest pytest-cov pytest-github-actions-annotate-failures
       - run: pytest tests/ -q --tb=short

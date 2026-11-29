@@ -31,18 +31,18 @@ fi
 
 if command -v curl >/dev/null 2>&1; then
     fetch() { curl -fsSL "$1" -o "$2"; }
-    fetch_text() { curl -fsSL "$1"; }
+    latest_tag() { curl -fsSLI -o /dev/null -w '%{url_effective}' "$1" | sed -n 's|.*/tag/v||p'; }
 elif command -v wget >/dev/null 2>&1; then
     fetch() { wget -q "$1" -O "$2"; }
-    fetch_text() { wget -q "$1" -O -; }
+    latest_tag() { wget -q -S --spider "$1" 2>&1 | sed -n 's|.*[Ll]ocation:.*/tag/v||p' | tr -d '\r' | tail -n 1; }
 else
     fail "need curl or wget"
 fi
 
 version="${CODEMIND_VERSION:-}"
 if [ -z "$version" ]; then
-    version="$(fetch_text "https://api.github.com/repos/$REPO/releases/latest" \
-        | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -n 1)"
+    # The "latest" page redirects to the newest tag; no API call, so no rate limit.
+    version="$(latest_tag "https://github.com/$REPO/releases/latest")"
     [ -n "$version" ] || fail "could not find the latest release; set CODEMIND_VERSION"
 fi
 

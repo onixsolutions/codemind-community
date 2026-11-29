@@ -82,8 +82,15 @@ fetch_binary() {
         return 1
     fi
     mkdir "$tmp/out" && tar -xzf "$tmp/$name" -C "$tmp/out" || { rm -rf "$tmp"; return 1; }
+    # Keep it only if it runs here (an older system library would stop it); otherwise the
+    # launcher falls through to uvx / pipx instead of failing on every start.
+    if ! "$tmp/out/codemind/codemind" --version >/dev/null 2>&1; then
+        say "the prebuilt program does not run on this system; trying other ways."
+        rm -rf "$tmp"
+        return 1
+    fi
     # Another session may have finished first; either copy is fine.
-    mv "$tmp/out" "$DATA/bin/$VERSION" 2>/dev/null
+    [ -e "$DATA/bin/$VERSION" ] || mv "$tmp/out" "$DATA/bin/$VERSION" 2>/dev/null
     rm -rf "$tmp"
     [ -x "$CACHED" ] || return 1
     # Drop programs left by older plugin versions.

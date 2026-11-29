@@ -37,6 +37,7 @@ function Get-Binary {
         New-Item -ItemType Directory -Force -Path (Join-Path $tmp "out") | Out-Null
         Say "downloading CodeMind $Version for windows-x64 (one time)..."
         $archive = Join-Path $tmp $name
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -UseBasicParsing -Uri "$Releases/v$Version/$name" -OutFile $archive
         # .NET directly: Get-FileHash is unavailable when Windows PowerShell is started from
         # PowerShell 7, which hands it the wrong module path.
@@ -50,13 +51,19 @@ function Get-Binary {
         }
         & $tar -xzf $archive -C (Join-Path $tmp "out") 2>$null | Out-Null
         if ($LASTEXITCODE -ne 0) { return $false }
+        # Keep it only if it runs on this machine; otherwise fall through to uvx / pipx.
+        & (Join-Path $tmp "out\codemind\codemind.exe") --version 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Say "the prebuilt program does not run on this system; trying other ways."
+            return $false
+        }
         $final = Join-Path $Data "bin\$Version"
         # Another session may have finished first; either copy is fine.
         if (-not (Test-Path $final)) {
             try { Move-Item (Join-Path $tmp "out") $final } catch { }
         }
         if (-not (Test-Path $Cached)) { return $false }
-        Get-ChildItem (Join-Path $Data "bin") -Force | Where-Object { $_.Name -ne $Version -and $_.FullName -ne $tmp } |
+        Get-ChildItem (Join-Path $Data "bin") -Force | Where-Object { $_.Name -ne $Version -and $_.Name -notlike ".download.*" } |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
         return $true
     } catch {

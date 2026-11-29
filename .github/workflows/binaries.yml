@@ -31,9 +31,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install ".[all]" pyinstaller
       - name: Build
-        run: python packaging/build_binary.py
+        if: runner.os != 'Linux'
+        run: |
+          pip install ".[all]" pyinstaller
+          python packaging/build_binary.py
+      # Linux is built on Debian 11 so the program runs on systems with glibc 2.31 or newer.
+      - name: Build (Linux, on an older base for wider compatibility)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src python:3.11-bullseye \
+            sh -c 'pip install -q ".[all]" pyinstaller && python packaging/build_binary.py'
       - name: Check the file name matches the target
         shell: bash
         run: ls dist/codemind-*-${{ matrix.target }}.tar.gz
@@ -42,16 +50,27 @@ jobs:
         run: mkdir fresh && tar -xzf dist/codemind-*-${{ matrix.target }}.tar.gz -C fresh
       - name: Smoke test (cold start, parsers, watcher, templates)
         run: python packaging/smoke_test.py fresh/codemind/codemind
-      - name: Runs in a container with no Python
+      - name: Runs on other Linux distributions with no Python
         if: runner.os == 'Linux'
-        run: docker run --rm -v "$PWD/fresh:/x:ro" ubuntu:22.04 /x/codemind/codemind --version
+        run: |
+          for image in debian:11 ubuntu:20.04 ubuntu:24.04 amazonlinux:2023 fedora:latest; do
+            echo "== $image"
+            docker run --rm -v "$PWD/fresh:/x:ro" "$image" /x/codemind/codemind --version
+          done
+          # Older than the supported floor: must fail cleanly so launchers can fall back.
+          if docker run --rm -v "$PWD/fresh:/x:ro" rockylinux:8 /x/codemind/codemind --version; then
+            echo "::notice title=linux floor::also runs on rockylinux:8 (glibc 2.28)"
+          else
+            echo "::notice title=linux floor::does not run on rockylinux:8 (glibc 2.28), as expected"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Install Claude Code (no login needed for the connection check)
         run: npm install -g @anthropic-ai/claude-code
       - name: Remove the pip-installed CodeMind so only the download can serve
-        run: pip uninstall -y codemind-sh
+        shell: bash
+        run: pip uninstall -y codemind-sh || true
       - name: Plugin end to end (download, verify, connect, reuse)
         shell: bash
         run: python packaging/plugin_e2e.py dist/codemind-*-${{ matrix.target }}.tar.gz

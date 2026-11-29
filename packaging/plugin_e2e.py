@@ -67,7 +67,8 @@ def main() -> None:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
-        market = root / "market"
+        # Spaces on purpose: Windows home folders often contain one.
+        market = root / "market place"
         shutil.copytree(ROOT / ".claude-plugin", market / ".claude-plugin")
         shutil.copytree(ROOT / "plugin", market / "plugin")
         # The committed plugin points at the last published release; test the one just built.
@@ -80,13 +81,13 @@ def main() -> None:
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         (market / "plugin" / "bin" / "checksums.txt").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
 
-        project = root / "project"
+        project = root / "my project"
         project.mkdir()
         (project / "a.py").write_text("class A:\n    pass\n", encoding="utf-8")
 
         env = dict(
             os.environ,
-            CLAUDE_CONFIG_DIR=str(root / "claude-config"),
+            CLAUDE_CONFIG_DIR=str(root / "claude config"),
             CODEMIND_RELEASE_URL=f"http://127.0.0.1:{server.server_address[1]}",
         )
 
@@ -112,7 +113,7 @@ def main() -> None:
                     continue
                 if "Connected" not in line:
                     raise SystemExit(f"FAIL: {attempt}\n{health}\n--- launcher run by hand:\n{launcher_output(market, project, env)}")
-                cached = [p for p in (root / "claude-config").rglob("codemind*") if p.is_file() and p.parent.name == "codemind" and p.parent.parent.name == version]
+                cached = [p for p in (root / "claude config").rglob("codemind*") if p.is_file() and p.parent.name == "codemind" and p.parent.parent.name == version]
                 if not cached:
                     raise SystemExit(f"FAIL: {attempt}: no downloaded program under the plugin data folder")
             log.append("PLUGIN END TO END PASSED")
