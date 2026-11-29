@@ -1,0 +1,51 @@
+name: Standalone binaries
+
+# Builds the no-Python-needed CodeMind program for every platform and smoke-tests each one.
+# Runs when the packaging changes, on demand, and from the release workflow.
+on:
+  push:
+    paths:
+      - "packaging/**"
+      - ".github/workflows/binaries.yml"
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: macos-arm64, os: macos-14 }
+          - { target: macos-x64, os: macos-15-intel }
+          - { target: linux-x64, os: ubuntu-22.04 }
+          - { target: linux-arm64, os: ubuntu-22.04-arm }
+          - { target: windows-x64, os: windows-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install ".[all]" pyinstaller
+      - name: Build
+        run: python packaging/build_binary.py
+      - name: Check the file name matches the target
+        shell: bash
+        run: ls dist/codemind-*-${{ matrix.target }}.tar.gz
+      - name: Extract to a fresh folder
+        shell: bash
+        run: mkdir fresh && tar -xzf dist/codemind-*-${{ matrix.target }}.tar.gz -C fresh
+      - name: Smoke test (cold start, parsers, watcher, templates)
+        run: python packaging/smoke_test.py fresh/codemind/codemind
+      - name: Runs in a container with no Python
+        if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD/fresh:/x:ro" ubuntu:22.04 /x/codemind/codemind --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codemind-${{ matrix.target }}
+          path: |
+            dist/codemind-*.tar.gz
+            dist/codemind-*.sha256
+          if-no-files-found: error

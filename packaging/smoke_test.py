@@ -1,0 +1,184 @@
+"""Smoke-test a CodeMind executable the way an MCP client uses it.
+
+    python packaging/smoke_test.py path/to/codemind
+
+Uses only the standard library, a temporary project and a temporary home directory. Prints the
+cold and warm start times and exits non-zero if anything is wrong.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+JAVA_CONTROLLER = """package app;
+@RestController
+@RequestMapping("/api/offers")
+public class OfferController {
+  private final OfferService offerService;
+  public OfferController(OfferService s) { this.offerService = s; }
+  @GetMapping
+  public String list() { return offerService.list(); }
+}
+"""
+JAVA_SERVICE = """package app;
+@Service
+public class OfferService {
+  public String list() { return ""; }
+}
+"""
+JAVA_NEW = """package app;
+@Service
+public class LateArrivalService {
+  private final OfferService offerService;
+  public LateArrivalService(OfferService s) { this.offerService = s; }
+}
+"""
+TS_SERVICE = """import { Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+@Injectable()
+export class OffersService {
+  constructor(private http: HttpClient) {}
+  list() { return this.http.get('/api/offers'); }
+}
+"""
+PY_MODULE = """class Ledger:
+    pass
+
+
+class Billing:
+    def __init__(self, ledger: Ledger):
+        self.ledger = ledger
+"""
+
+
+class Client:
+    """Minimal MCP stdio client."""
+
+    def __init__(self, exe: str, project: Path, env: dict[str, str]) -> None:
+        self.started = time.time()
+        self.proc = subprocess.Popen(
+            [exe, "serve", "--path", str(project)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=env, encoding="utf-8",
+        )
+        self.next_id = 0
+
+    def request(self, method: str, params: dict | None = None) -> dict:
+        self.next_id += 1
+        msg = {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params or {}}
+        self.proc.stdin.write(json.dumps(msg) + "\n")
+        self.proc.stdin.flush()
+        while True:
+            line = self.proc.stdout.readline()
+            if not line:
+                raise SystemExit("FAIL: server closed.\n" + self.proc.stderr.read()[-2000:])
+            reply = json.loads(line)
+            if reply.get("id") == self.next_id:
+                return reply
+
+    def notify(self, method: str) -> None:
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method}) + "\n")
+        self.proc.stdin.flush()
+
+    def tool(self, name: str, **arguments: str) -> str:
+        reply = self.request("tools/call", {"name": name, "arguments": arguments})
+        return reply["result"]["content"][0]["text"]
+
+    def wait_for(self, needle: str, name: str, timeout: float = 60, **arguments: str) -> str:
+        deadline = time.time() + timeout
+        text = ""
+        while time.time() < deadline:
+            text = self.tool(name, **arguments)
+            if needle in text:
+                return text
+            time.sleep(0.5)
+        raise SystemExit(f"FAIL: {name}{arguments} never mentioned {needle!r}. Last answer:\n{text}")
+
+    def initialize(self) -> float:
+        self.request("initialize", {
+            "protocolVersion": "2024-11-05", "capabilities": {},
+            "clientInfo": {"name": "smoke", "version": "1"},
+        })
+        elapsed = time.time() - self.started
+        self.notify("notifications/initialized")
+        return elapsed
+
+    def close(self) -> None:
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+def main() -> None:
+    exe = str(Path(sys.argv[1]).resolve())
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        home = root / "home"
+        project = root / "project"
+        (project / "src" / "main" / "java" / "app").mkdir(parents=True)
+        (project / "web").mkdir()
+        (project / "tools").mkdir()
+        home.mkdir()
+        java = project / "src" / "main" / "java" / "app"
+        (java / "OfferController.java").write_text(JAVA_CONTROLLER, encoding="utf-8")
+        (java / "OfferService.java").write_text(JAVA_SERVICE, encoding="utf-8")
+        (project / "web" / "offers.service.ts").write_text(TS_SERVICE, encoding="utf-8")
+        (project / "tools" / "billing.py").write_text(PY_MODULE, encoding="utf-8")
+
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), NO_COLOR="1")
+        env.pop("ANTHROPIC_API_KEY", None)
+
+        t0 = time.time()
+        out = subprocess.run([exe, "--version"], capture_output=True, encoding="utf-8", env=env)
+        assert out.returncode == 0 and "CodeMind" in out.stdout, out.stdout + out.stderr
+        print(f"version: {out.stdout.strip()}  (first run {time.time() - t0:.2f}s)")
+
+        client = Client(exe, project, env)
+        print(f"first serve start: initialize after {client.initialize():.2f}s")
+        tools = client.request("tools/list")["result"]["tools"]
+        assert len(tools) == 11, f"expected 11 tools, got {len(tools)}"
+
+        trace = client.wait_for("OfferController", "trace_request", path="/api/offers")
+        assert "OffersService" in trace, f"FAIL: no cross-layer link in:\n{trace}"
+        print("java + typescript + cross-layer: ok")
+        client.wait_for("Ledger", "get_connections", component="Billing")
+        print("python: ok")
+
+        (java / "LateArrivalService.java").write_text(JAVA_NEW, encoding="utf-8")
+        client.wait_for("OfferService", "get_connections", timeout=30, component="LateArrivalService")
+        print("live update while serving (file watcher): ok")
+        client.close()
+
+        client = Client(exe, project, env)
+        print(f"second serve start: initialize after {client.initialize():.2f}s")
+        client.close()
+
+        out = subprocess.run(
+            [exe, "scaffold", "service", "SmokeCheck", "--dry-run"],
+            capture_output=True, encoding="utf-8", env=env, cwd=project,
+        )
+        assert out.returncode == 0 and "SmokeCheck" in out.stdout, (
+            f"FAIL: scaffold --dry-run\n{out.stdout}\n{out.stderr}"
+        )
+        print("scaffold templates: ok")
+
+        out = subprocess.run(
+            [exe, "review"],
+            capture_output=True, encoding="utf-8", env=env, cwd=project,
+        )
+        text = out.stdout + out.stderr
+        assert "Traceback" not in text and "ModuleNotFoundError" not in text, f"FAIL: review\n{text}"
+        print("ai command without a key fails cleanly: ok")
+    print("SMOKE TEST PASSED")
+
+
+if __name__ == "__main__":
+    main()
