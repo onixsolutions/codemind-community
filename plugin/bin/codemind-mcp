@@ -10,7 +10,7 @@
 #   5. `uvx`, then `pipx run`.
 # stdout belongs to the MCP protocol, so every message here goes to stderr.
 
-VERSION="0.4.0"
+VERSION="0.4.1"
 PACKAGE="codemind-sh>=${VERSION}"
 RELEASES="${CODEMIND_RELEASE_URL:-https://github.com/onixsolutions/codemind-community/releases/download}"
 PROJECT_DIR="${1:-$PWD}"

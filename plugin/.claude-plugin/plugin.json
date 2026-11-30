@@ -1,6 +1,6 @@
 {
   "name": "codemind",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A local knowledge graph of your codebase. Claude asks it what depends on a class, what breaks if you change it, what already exists for a task, and which frontend code calls which backend endpoint. Nothing leaves your machine.",
   "author": {
     "name": "OnixSolutions",
