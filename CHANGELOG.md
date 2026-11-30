@@ -15,6 +15,22 @@ All notable changes to CodeMind are documented here.
 - **Homebrew** (macOS and Linux): `brew install onixsolutions/tap/codemind`. Installs the
   standalone program.
 
+### Fixed
+- **Frontend-to-backend links on projects that do not write `/api/...` literally.** Checked
+  against two widely used public Spring + Angular projects, where no correct link was found
+  before:
+  - Angular URLs built from any field or base variable are understood:
+    `entityUrl = environment.REST_API_URL + 'owners'`, `` `${serverApiUrl}api/bank-accounts` ``,
+    `getEndpointFor('api/users')`, and calls such as `this.http.get(this.entityUrl + '/' + id)`.
+  - Spring controllers whose Javadoc contains the word "class" no longer lose their
+    `@RequestMapping` prefix.
+  - **OpenAPI / Swagger files are a route source.** Controllers that implement interfaces
+    generated from a specification get their routes from it, matched by `operationId`.
+  - A frontend path and a backend route now match when one has a base prefix the other lacks
+    (a context path, or a base URL variable), if two literal segments agree.
+  - The root route `/` and bare `/api` no longer link a service to every controller, and call
+    paths that are only a variable are dropped.
+
 ### Changed
 - **Results are no longer cut short.** `impact_analysis` listed only the first 10 indirect
   dependents, `get_connections` the first 10 methods, `find_for_task` 8 of its 15 matches,

@@ -1,0 +1,215 @@
+"""URL styles found in widely used public Spring + Angular projects.
+
+The router first grew around projects that write ``/api/...`` literally. These tests pin the
+other common styles, each reduced to the smallest source that shows it.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from codemind.core.graph import CodeGraph, GraphNode
+from codemind.router.call_extractor import (
+    _extract_angular_calls_general,
+    enrich_graph_with_api_calls,
+)
+from codemind.router.linker import _paths_match, create_cross_layer_edges
+from codemind.router.route_extractor import (
+    enrich_graph_with_routes,
+    extract_routes_from_source,
+    strip_java_comments,
+)
+
+
+def _paths(source: str, env: dict[str, str] | None = None) -> list[str]:
+    return [c.path for c in _extract_angular_calls_general(source, "n", env or {})]
+
+
+class TestFrontendUrlExpressions:
+    def test_field_built_from_an_environment_value_and_a_bare_word(self) -> None:
+        source = """
+        export class OwnerService {
+          entityUrl = environment.REST_API_URL + 'owners';
+          constructor(private http: HttpClient) {}
+          all() { return this.http.get<Owner[]>(this.entityUrl); }
+          one(id: number) { return this.http.get<Owner>(this.entityUrl + '/' + id); }
+        }"""
+        assert _paths(source, {"REST_API_URL": "/petclinic/api/"}) == [
+            "/petclinic/api/owners", "/petclinic/api/owners/{*}"]
+        # Without the environment file the base is unknown; what is known is kept.
+        assert _paths(source) == ["/owners", "/owners/{*}"]
+
+    def test_template_field_whose_base_variable_ends_with_the_slash(self) -> None:
+        source = """
+        export class BankAccountService {
+          protected readonly http = inject(HttpClient);
+          protected readonly resourceUrl = `${serverApiUrl}api/bank-accounts`;
+          create(a: A) { return this.http.post<A>(this.resourceUrl, a); }
+          find(id: number) {
+            return this.http.get<A>(`${this.resourceUrl}/${encodeURIComponent(id)}`);
+          }
+        }"""
+        assert _paths(source) == ["/api/bank-accounts", "/api/bank-accounts/{*}"]
+
+    def test_helper_call_wrapping_the_path(self) -> None:
+        source = """
+        export class UserService {
+          private resourceUrl = this.applicationConfigService.getEndpointFor('api/admin/users');
+          query() { return this.http.get<U[]>(this.resourceUrl); }
+          direct() { return this.http.get(this.config.getEndpointFor('api/account')); }
+        }"""
+        assert _paths(source) == ["/api/admin/users", "/api/account"]
+
+    def test_multi_line_call_with_a_generic_type(self) -> None:
+        source = """
+        export class S {
+          private url = environment.apiUrl + '/api/reports';
+          run() {
+            return this.http
+              .get<Map<string, Report[]>>(
+                `${this.url}/monthly`, { params });
+          }
+        }"""
+        assert _paths(source, {"apiUrl": ""}) == ["/api/reports/monthly"]
+
+    def test_commented_out_field_is_not_a_field(self) -> None:
+        source = """
+        export class S {
+          // private readonly baseUrl = `${environment.apiUrl}/api/old`;
+          private readonly baseUrl = makeUrl(CONFIG.THING.BASE);
+          go() { return this.http.get(`${this.baseUrl}/monthly/summary`); }
+        }"""
+        assert _paths(source) == ["/monthly/summary"]
+
+    def test_a_url_that_is_only_a_variable_is_dropped(self) -> None:
+        source = """
+        export class S {
+          go(url: string, id: number) {
+            this.http.get(url);
+            return this.http.get(`${this.base}/${id}`);
+          }
+        }"""
+        assert _paths(source) == []
+
+    def test_absolute_url_keeps_only_its_path(self) -> None:
+        source = "export class S { go() { return this.http.get('http://localhost:8080/api/vets'); } }"
+        assert _paths(source) == ["/api/vets"]
+
+
+class TestBackendRoutes:
+    def test_the_word_class_in_a_javadoc_does_not_hide_the_class_prefix(self) -> None:
+        source = '''
+        /**
+         * REST controller for managing users.
+         * This class accesses the User entity { and has braces in its comment }.
+         */
+        @RestController
+        @RequestMapping("/api/admin")
+        public class UserResource {
+            // @GetMapping("/commented-out")
+            @GetMapping("/users")
+            public List<User> all() { return null; }
+            @GetMapping("/users/{login}")
+            public User one(@PathVariable String login) { return null; }
+        }'''
+        routes = sorted({r.path for r in extract_routes_from_source(source, "n", "java")})
+        assert routes == ["/api/admin/users", "/api/admin/users/{*}"]
+
+    def test_strip_java_comments_keeps_strings(self) -> None:
+        stripped = strip_java_comments('String a = "http://x/y"; // gone\n/* gone too */ int b;')
+        assert '"http://x/y"' in stripped and "gone" not in stripped
+
+
+class TestPathMatching:
+    @pytest.mark.parametrize("frontend,backend", [
+        ("/api/owners", "/api/owners"),
+        ("/api/owners/{*}", "/api/owners"),               # call below a controller prefix
+        ("/owners", "/owners/{*}"),                       # base path and a route below it
+        ("/petclinic/api/owners", "/api/owners"),         # backend served under a context path
+        ("/redemptions/verify", "/api/redemptions/verify"),  # frontend base variable unknown
+        ("/templates/search", "/api/template-builder/templates/search"),
+    ])
+    def test_matches(self, frontend: str, backend: str) -> None:
+        assert _paths_match(frontend, backend)
+
+    @pytest.mark.parametrize("frontend,backend", [
+        ("/api/owners", "/"),                              # the root route is not a prefix of all
+        ("/api", "/api/owners"),                           # nor is a bare base word
+        ("/dashboard", "/api/analytics/dashboard"),        # one word is not evidence
+        ("/debug/status", "/api/datasets/{*}/status"),     # a variable is not evidence
+        ("/offers/{*}/redemptions", "/api/offers/status/{*}"),
+        ("/templates/search", "/api/permissions/templates/{*}"),
+        ("/api/owners", "/api/pets"),
+    ])
+    def test_does_not_match(self, frontend: str, backend: str) -> None:
+        assert not _paths_match(frontend, backend)
+
+
+class TestOpenApiRoutes:
+    SPEC = """
+openapi: 3.0.1
+servers:
+  - url: http://localhost:9966/petclinic/api
+paths:
+  /owners:
+    get: {operationId: listOwners}
+    post: {operationId: addOwner}
+  /owners/{ownerId}:
+    get: {operationId: getOwner}
+  /vets:
+    get: {operationId: listVets}
+"""
+
+    def _project(self, tmp_path: Path) -> tuple[CodeGraph, Path]:
+        (tmp_path / "backend" / "src").mkdir(parents=True)
+        (tmp_path / "backend" / "src" / "openapi.yml").write_text(self.SPEC, encoding="utf-8")
+        (tmp_path / "node_modules" / "x").mkdir(parents=True)
+        (tmp_path / "node_modules" / "x" / "openapi.yml").write_text(
+            "openapi: 3.0.1\npaths:\n  /evil:\n    get: {operationId: listOwners}\n", encoding="utf-8")
+        (tmp_path / "frontend" / "src" / "environments").mkdir(parents=True)
+        (tmp_path / "frontend" / "src" / "environments" / "environment.ts").write_text(
+            "export const environment = { REST_API_URL: 'http://localhost:9966/petclinic/api/' };",
+            encoding="utf-8")
+        (tmp_path / "frontend" / "src" / "owner.service.ts").write_text("""
+            export class OwnerService {
+              entityUrl = environment.REST_API_URL + 'owners';
+              all() { return this.http.get<Owner[]>(this.entityUrl); }
+            }""", encoding="utf-8")
+        g = CodeGraph.empty("p")
+        g.add_node(GraphNode(id="c.OwnerRestController", name="OwnerRestController", type="controller",
+                             language="java", package="c", file="backend/src/OwnerRestController.java",
+                             methods=["listOwners", "addOwner", "getOwner"]))
+        g.add_node(GraphNode(id="c.VetRestController", name="VetRestController", type="controller",
+                             language="java", package="c", file="backend/src/VetRestController.java",
+                             methods=["listVets"]))
+        g.add_node(GraphNode(id="c.OwnerMapper", name="OwnerMapper", type="class", language="java",
+                             package="c", file="backend/src/OwnerMapper.java", methods=["getOwner"]))
+        g.add_node(GraphNode(id="frontend/src/owner.service", name="OwnerService", type="service",
+                             language="typescript", package="frontend/src",
+                             file="frontend/src/owner.service.ts"))
+        return g, tmp_path
+
+    def test_controllers_get_routes_from_the_specification(self, tmp_path: Path) -> None:
+        g, root = self._project(tmp_path)
+        enrich_graph_with_routes(g, root)
+        assert g.nodes["c.OwnerRestController"].metadata["routes"] == [
+            "/petclinic/api/owners", "/petclinic/api/owners/{*}"]
+        assert g.nodes["c.VetRestController"].metadata["routes"] == ["/petclinic/api/vets"]
+        assert not (g.nodes["c.OwnerMapper"].metadata or {}).get("routes")  # not a controller
+
+    def test_frontend_service_links_to_the_controller(self, tmp_path: Path) -> None:
+        g, root = self._project(tmp_path)
+        enrich_graph_with_routes(g, root)
+        enrich_graph_with_api_calls(g, root)
+        create_cross_layer_edges(g)
+        links = {(e.source, e.target) for e in g.edges if e.kind == "cross_layer"}
+        assert links == {("frontend/src/owner.service", "c.OwnerRestController")}
+
+    def test_a_broken_or_unrelated_yaml_file_is_ignored(self, tmp_path: Path) -> None:
+        g, root = self._project(tmp_path)
+        (root / "backend" / "src" / "openapi.yml").write_text("{ not: [valid", encoding="utf-8")
+        (root / "backend" / "api.yml").write_text("just: a config file\n", encoding="utf-8")
+        enrich_graph_with_routes(g, root)
+        assert not (g.nodes["c.OwnerRestController"].metadata or {}).get("routes")

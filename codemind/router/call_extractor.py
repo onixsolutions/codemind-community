@@ -202,6 +202,184 @@ def _extract_angular_calls(source: str, node_id: str, env_api_path: str = "") ->
     return calls
 
 
+# ── General URL-expression resolution (any field name, any base variable) ────
+#
+# The patterns above grew from projects that write `/api/...` literally. Real projects also write
+#   entityUrl = environment.REST_API_URL + 'owners';
+#   protected readonly resourceUrl = `${serverApiUrl}api/bank-accounts`;
+#   private resourceUrl = this.applicationConfigService.getEndpointFor('api/users');
+# and then call `this.http.get(this.entityUrl)` or `` this.http.get(`${this.resourceUrl}/${id}`) ``.
+# The functions below evaluate such expressions: literals are kept, known fields and environment
+# values are substituted, and anything else becomes the wildcard ``{*}``.
+
+_BASE = "\x00"  # stands for "a base URL we could not read": host, context path, or both
+
+_ENV_VALUE_RE = re.compile(r'\b(\w+)\s*:\s*[`"\']([^`"\'\n]*)[`"\']')
+_FIELD_DECL_RE = re.compile(
+    r'^[ \t]*(?:(?:private|protected|public|readonly|static|const|let|var|export)\s+)*'
+    r'(\w+)\s*(?::\s*[\w<>\[\], |]+?)?\s*=\s*([^;\n]*[`"\'][^;\n]*)',
+    re.MULTILINE,
+)
+_EXPR_PART_RE = re.compile(r'`[^`]*`|"[^"]*"|\'[^\']*\'|[^+`"\']+')
+_QUOTED_RE = re.compile(r'`([^`]*)`|"([^"]*)"|\'([^\']*)\'')
+_TEMPLATE_VAR_RE = re.compile(r'\$\{([^}]*)\}')
+_HTTP_CALL_RE = re.compile(
+    r'\b(?:http|httpClient|_http|client)\s*\.\s*(get|post|put|delete|patch|request)'
+    r'\s*(?:<[^(;]*?>)?\s*\(',
+    re.IGNORECASE,
+)
+
+
+_TS_COMMENT_OR_STRING = re.compile(
+    r'`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\*.*?\*/|(?<!:)//[^\n]*',
+    re.DOTALL,
+)
+
+
+def _strip_ts_comments(source: str) -> str:
+    """Remove comments, keep strings and templates (a URL contains ``//``; a commented-out field is not a field)."""
+    return _TS_COMMENT_OR_STRING.sub(
+        lambda m: m.group(0) if m.group(0)[0] in "`\"'" else " ", source
+    )
+
+
+def _url_path(url: str) -> str:
+    """The path part of a URL or path string: ``http://h:1/app/api/`` → ``/app/api/``."""
+    if "://" in url:
+        rest = url.split("://", 1)[1]
+        slash = rest.find("/")
+        return rest[slash:] if slash != -1 else ""
+    return url
+
+
+def _angular_env_paths(project_root: Path) -> dict[str, str]:
+    """String values in Angular environment files, as paths: ``{REST_API_URL: '/petclinic/api/'}``."""
+    values: dict[str, str] = {}
+    for pattern in _ENV_FILE_GLOBS:
+        for env_file in project_root.rglob(pattern):
+            try:
+                content = env_file.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for m in _ENV_VALUE_RE.finditer(content):
+                value = m.group(2)
+                if value.startswith(("http://", "https://", "/")):
+                    values.setdefault(m.group(1), _url_path(value))
+    return values
+
+
+def _resolve_name(name: str, fields: dict[str, str], env: dict[str, str]) -> str:
+    """What an identifier inside a URL expression stands for; ``{*}`` when unknown."""
+    name = name.strip()
+    bare = name[5:] if name.startswith("this.") else name
+    if bare in fields:
+        return fields[bare]
+    last = name.rsplit(".", 1)[-1]
+    if "." in name and last in env and "environment" in name.lower():
+        return env[last]
+    return "{*}"
+
+
+def _eval_url_expr(expr: str, fields: dict[str, str], env: dict[str, str]) -> str | None:
+    """Evaluate a TypeScript URL expression to a path pattern. None if it holds no literal text.
+
+    A leading unknown (a base URL variable) is returned as the ``_BASE`` marker, so the caller
+    can tell ``${base}api/users`` from a path whose first segment is a real variable.
+    """
+    pieces: list[str] = []
+    for part in _EXPR_PART_RE.findall(expr):
+        part = part.strip()
+        if not part:
+            continue
+        if part[0] == "`":
+            pieces.append(_TEMPLATE_VAR_RE.sub(lambda m: _resolve_name(m.group(1), fields, env), part[1:-1]))
+        elif part[0] in "\"'":
+            pieces.append(part[1:-1])
+        else:
+            pieces.append(_resolve_name(part, fields, env))
+    # A helper call wrapping one literal: buildApiUrl('/api/x'), getEndpointFor('api/x').
+    if len(pieces) >= 2 and pieces[0] == "{*}" and re.match(r"^\s*[\w.]+\s*\(\s*[`\"']", expr):
+        pieces = pieces[1:]
+        if pieces and pieces[-1] == "{*}":
+            pieces = pieces[:-1]
+        return "".join(pieces) if pieces else None
+    text = "".join(pieces)
+    if not re.search(r"[A-Za-z]", text.replace("{*}", "")):
+        return None
+    if text.startswith("{*}"):
+        text = _BASE + text[3:]
+    return text
+
+
+def _extract_url_fields(source: str, env: dict[str, str]) -> dict[str, str]:
+    """Fields and constants whose value is a URL expression: ``{entityUrl: '/petclinic/api/owners'}``."""
+    fields: dict[str, str] = {}
+    for _ in range(2):  # a second pass resolves fields built from other fields
+        for m in _FIELD_DECL_RE.finditer(source):
+            value = _eval_url_expr(m.group(2), fields, env)
+            if value and ("/" in value or value.startswith(_BASE)):
+                fields[m.group(1)] = value
+    return fields
+
+
+def _first_argument(source: str, start: int) -> str:
+    """The text of the first call argument, starting just after the opening parenthesis."""
+    depth = 0
+    quote = ""
+    for i in range(start, min(len(source), start + 600)):
+        ch = source[i]
+        if quote:
+            if ch == quote and source[i - 1] != "\\":
+                quote = ""
+            continue
+        if ch in "`\"'":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return source[start:i]
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return source[start:i]
+    return ""
+
+
+def _finish_path(value: str) -> str | None:
+    """Turn an evaluated expression into a stored path, or None if it says nothing useful."""
+    value = _url_path(value.replace(_BASE, "{*}", 1) if value.startswith(_BASE) else value)
+    if value.startswith("{*}") and not value.startswith("{*}/"):
+        value = "/" + value[3:]          # ${base}api/users → /api/users
+    if not value.startswith(("/", "{*}/")):
+        value = "/" + value
+    path = _normalise_path(value)
+    literal = [s for s in path.split("/") if s and s != "{*}"]
+    return path if literal else None
+
+
+def _extract_angular_calls_general(source: str, node_id: str, env: dict[str, str]) -> list[ApiCall]:
+    """HTTP calls whose URL is any expression: a field, a concatenation, a template, a helper."""
+    source = _strip_ts_comments(source)
+    fields = _extract_url_fields(source, env)
+    calls: list[ApiCall] = []
+    for m in _HTTP_CALL_RE.finditer(source):
+        argument = _first_argument(source, m.end())
+        if not argument.strip():
+            continue
+        value = _eval_url_expr(argument, fields, env)
+        if value is None:
+            bare = argument.strip()
+            bare = bare[5:] if bare.startswith("this.") else bare
+            value = fields.get(bare)
+        if not value:
+            continue
+        path = _finish_path(value)
+        if path:
+            calls.append(ApiCall(node_id=node_id, method=m.group(1).upper(), path=path,
+                                 raw=argument.strip()[:120]))
+    return calls
+
+
 # ── React / fetch / axios ─────────────────────────────────────────────────────
 
 # fetch('/api/offers')
@@ -246,6 +424,10 @@ def _extract_react_calls(source: str, node_id: str) -> list[ApiCall]:
     return calls
 
 
+def _has_literal_segment(path: str) -> bool:
+    return any(s and s != "{*}" for s in path.split("/"))
+
+
 def _is_api_path(path: str) -> bool:
     """Accept paths that look like real API endpoints (not protocol-relative)."""
     return path.startswith("/") and not path.startswith("//")
@@ -269,6 +451,9 @@ def _normalise_path(path: str) -> str:
     # e.g. "{*}/api/users" → "/api/users"
     if p.startswith("{*}/"):
         p = p[3:]   # Remove "{*}" prefix, keep "/" and the rest
+    elif p.startswith("{*}") and len(p) > 3:
+        p = "/" + p[3:]   # "{*}api/users" (base URL ends with a slash) → "/api/users"
+    p = re.sub(r"/{2,}", "/", p)
     p = p.rstrip("/") or "/"
     return p.lower()
 
@@ -457,6 +642,7 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
     count = 0
     # Resolve Angular environment apiUrl once for the whole project
     env_api_path = _angular_env_api_path(project_root)
+    env_paths = _angular_env_paths(project_root)
 
     for node in graph.nodes.values():
         if not node.file or node.language != "typescript":
@@ -474,6 +660,7 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
         # REST + Axios: only from recognised frontend node types
         if node.type in {"component", "service"}:
             calls.extend(_extract_angular_calls(source, node.id, env_api_path))
+            calls.extend(_extract_angular_calls_general(source, node.id, env_paths))
             calls.extend(_extract_react_calls(source, node.id))
             calls.extend(_extract_axios_instance_calls(source, node.id))
 
@@ -481,11 +668,14 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
         calls.extend(_extract_graphql_calls(source, node.id))
         calls.extend(_read_imported_gql_calls(source, src_path, node.id))
 
+        # A path with no literal segment ("/{*}") says nothing and would match everything.
+        calls = [c for c in calls if c.path.startswith("gql:") or _has_literal_segment(c.path)]
+
         if calls:
             if node.metadata is None:
                 node.metadata = {}
             existing = set(node.metadata.get("api_calls", []))
-            new_paths = [c.path for c in calls if c.path not in existing]
+            new_paths = list(dict.fromkeys(c.path for c in calls if c.path not in existing))
             if new_paths:
                 node.metadata["api_calls"] = list(existing) + new_paths
                 count += len(new_paths)

@@ -109,6 +109,19 @@ def _spring_paths_from_args(args: str) -> list[str]:
     return paths
 
 
+_JAVA_COMMENT_OR_STRING = re.compile(
+    r'"(?:\\.|[^"\\\n])*"|/\*.*?\*/|//[^\n]*',
+    re.DOTALL,
+)
+
+
+def strip_java_comments(source: str) -> str:
+    """Remove comments, keep string literals. A Javadoc saying "this class ..." is not a class."""
+    return _JAVA_COMMENT_OR_STRING.sub(
+        lambda m: m.group(0) if m.group(0).startswith('"') else " ", source
+    )
+
+
 def extract_spring_class_prefix(source: str) -> str:
     """Extract the class-level @RequestMapping path (controller prefix).
 
@@ -428,6 +441,7 @@ def extract_routes_from_source(source: str, node_id: str, language: str) -> list
     routes: list[RouteRecord] = []
 
     if language == "java":
+        source = strip_java_comments(source)
         prefix = extract_spring_class_prefix(source)
         routes.extend(_extract_spring_routes(source, node_id, class_prefix=prefix))
 
@@ -460,6 +474,107 @@ def extract_routes_from_source(source: str, node_id: str, language: str) -> list
 
 _ROUTE_BEARING_TYPES = frozenset({"controller", "class", "service", "function"})
 _ROUTE_BEARING_LANGS = frozenset({"java", "typescript", "python"})
+
+
+# ── OpenAPI / Swagger specification as a route source ───────────────────────
+#
+# In API-first projects the controllers implement interfaces generated from a specification, so
+# the source has no mapping annotations at all. The specification names each operation
+# (``operationId``); the generated interface, and so the controller, has a method of that name.
+
+_OPENAPI_FILE_NAMES = ("openapi", "swagger", "api-docs", "api")
+_OPENAPI_SUFFIXES = (".yml", ".yaml", ".json")
+_OPENAPI_SKIP_DIRS = {"node_modules", "target", "build", "dist", ".git", ".codemind", ".venv", "venv"}
+_HTTP_METHODS = ("get", "post", "put", "delete", "patch")
+
+
+def _openapi_files(project_root: Path) -> list[Path]:
+    import os
+
+    found: list[Path] = []
+    for folder, dirs, files in os.walk(project_root):
+        # Prune before descending: node_modules alone can hold a hundred thousand files.
+        dirs[:] = [d for d in dirs if d not in _OPENAPI_SKIP_DIRS and not d.startswith(".")]
+        for name in files:
+            lower = name.lower()
+            if lower.endswith(_OPENAPI_SUFFIXES) and lower.startswith(_OPENAPI_FILE_NAMES):
+                found.append(Path(folder) / name)
+    return sorted(found)
+
+
+def _openapi_operations(spec_file: Path) -> list[tuple[str, str, str]]:
+    """``(operation_id, METHOD, path)`` for every operation in a specification file."""
+    import yaml
+
+    try:
+        spec = yaml.safe_load(spec_file.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, yaml.YAMLError):
+        return []
+    if not isinstance(spec, dict) or not ("openapi" in spec or "swagger" in spec):
+        return []
+    paths = spec.get("paths")
+    if not isinstance(paths, dict):
+        return []
+
+    base = ""
+    servers = spec.get("servers")
+    if isinstance(servers, list) and servers and isinstance(servers[0], dict):
+        url = str(servers[0].get("url", ""))
+        if "://" in url:
+            rest = url.split("://", 1)[1]
+            url = rest[rest.find("/"):] if "/" in rest else ""
+        base = url
+    elif isinstance(spec.get("basePath"), str):  # Swagger 2
+        base = spec["basePath"]
+
+    operations: list[tuple[str, str, str]] = []
+    for raw_path, item in paths.items():
+        if not isinstance(item, dict):
+            continue
+        for method in _HTTP_METHODS:
+            operation = item.get(method)
+            if isinstance(operation, dict) and isinstance(operation.get("operationId"), str):
+                operations.append(
+                    (operation["operationId"], method.upper(), _join_paths(base, str(raw_path)))
+                )
+    return operations
+
+
+def enrich_graph_with_openapi_routes(graph: CodeGraph, project_root: Path) -> int:
+    """Give routes to backend classes that implement operations of an OpenAPI specification.
+
+    A class gets an operation's route when it has a method named after the ``operationId`` and
+    is a controller (by type, or by a name ending in Controller, Resource or Api). Returns the
+    number of routes added.
+    """
+    operations: dict[str, list[str]] = {}
+    for spec_file in _openapi_files(project_root):
+        for operation_id, _method, path in _openapi_operations(spec_file):
+            operations.setdefault(operation_id, []).append(path)
+    if not operations:
+        return 0
+
+    count = 0
+    for node in graph.nodes.values():
+        if node.language not in ("java", "kotlin") or not node.methods:
+            continue
+        is_controller = node.type == "controller" or node.name.endswith(
+            ("Controller", "Resource", "Endpoint", "ApiDelegateImpl")
+        )
+        if not is_controller:
+            continue
+        paths = [p for m in node.methods for p in operations.get(m, [])]
+        if not paths:
+            continue
+        if node.metadata is None:
+            node.metadata = {}
+        existing = list(node.metadata.get("routes", []))
+        for path in paths:
+            if path not in existing:
+                existing.append(path)
+                count += 1
+        node.metadata["routes"] = existing
+    return count
 
 
 def enrich_graph_with_routes(graph: CodeGraph, project_root: Path) -> int:
@@ -514,4 +629,5 @@ def enrich_graph_with_routes(graph: CodeGraph, project_root: Path) -> int:
             node.metadata["routes"] = existing
             count += len(routes)
 
+    count += enrich_graph_with_openapi_routes(graph, project_root)
     return count

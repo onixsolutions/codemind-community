@@ -49,11 +49,51 @@ def _paths_match(frontend_path: str, backend_path: str) -> bool:
     """
     if frontend_path == backend_path:
         return True
+    # One is the other plus more segments: a controller prefix and a call below it, or a base
+    # path and a route below it. The shorter one must name something specific, or "/" and "/api"
+    # would match every route in the project.
     if frontend_path.startswith(backend_path.rstrip("/") + "/"):
-        return True
+        return _specific_segments(backend_path) >= 1
     if backend_path.startswith(frontend_path.rstrip("/") + "/"):
-        return True
-    return False
+        return _specific_segments(frontend_path) >= 1
+    return _suffix_match(frontend_path, backend_path)
+
+
+_GENERIC_SEGMENT = re.compile(r"^(api|rest|services?|public|v\d+)$")
+
+
+def _specific_segments(path: str) -> int:
+    """How many segments say what the path is about: not a variable and not a generic base word."""
+    return sum(
+        1 for s in path.strip("/").split("/")
+        if s and s != "{*}" and not _GENERIC_SEGMENT.match(s)
+    )
+
+
+def _suffix_match(frontend_path: str, backend_path: str) -> bool:
+    """One path is the other with a base prefix in front of it.
+
+    The two sides often disagree about the base: the frontend builds its URL from a base variable
+    whose value we may not know (``${base}/comparisons/departments``), and the backend may be
+    served under a context path that is not in its source (``/petclinic`` + ``/api/owners``). So
+    ``/petclinic/api/owners`` matches ``/api/owners``. The shorter path must line up segment by
+    segment with the end of the longer one and have two literal segments, at least one of them
+    specific: a single word such as ``/dashboard`` ends too many unrelated routes to be evidence.
+    """
+    f_segs = [s for s in frontend_path.strip("/").split("/") if s]
+    b_segs = [s for s in backend_path.strip("/").split("/") if s]
+    short, long = (f_segs, b_segs) if len(f_segs) <= len(b_segs) else (b_segs, f_segs)
+    if len(short) == len(long) or _specific_segments("/".join(short)) < 1:
+        return False
+    tail = long[len(long) - len(short):]
+    agreeing = 0
+    for a, b in zip(short, tail):
+        if a == "{*}" or b == "{*}":
+            continue  # a variable can stand for anything, so it is not evidence either way
+        if a != b:
+            return False
+        agreeing += 1
+    return agreeing >= 2
 
 
 # ── Strategy 1: HTTP-call-based matching ─────────────────────────────────────
