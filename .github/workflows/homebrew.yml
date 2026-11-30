@@ -1,6 +1,7 @@
 name: Homebrew formula
 
-# Installs the formula exactly as a user would (tap, install, test) and runs the program.
+# Installs the formula exactly as a user would (tap, install, test) and runs the full
+# smoke test against the installed program.
 on:
   push:
     branches: ["**"]
