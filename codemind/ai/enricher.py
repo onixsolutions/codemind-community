@@ -193,6 +193,8 @@ def add_component_to_graph(
     Returns:
         The new GraphNode (already added to graph and saved).
     """
+    # Graph paths always use forward slashes, so a graph made on Windows matches one made elsewhere.
+    file = file.replace("\\", "/")
     pkg = str(Path(file).parent).replace("\\", "/")
     node_id = f"{pkg}/{name}".replace("\\", "/")
     node = GraphNode(
@@ -425,7 +427,7 @@ class AIEnricher:
         rel_path = str(file_path)
         try:
             project_root = codemind_dir.parent
-            rel_path = str(file_path.relative_to(project_root))
+            rel_path = file_path.relative_to(project_root).as_posix()
         except ValueError:
             pass
 
@@ -446,11 +448,11 @@ class AIEnricher:
             name = node_data.get("name", "").strip()
             if not name:
                 continue
-            pkg = str(file_path.parent.relative_to(codemind_dir.parent)) if file_path.is_absolute() else str(Path(rel_path).parent)
+            pkg = file_path.parent.relative_to(codemind_dir.parent).as_posix() if file_path.is_absolute() else Path(rel_path).parent.as_posix()
             try:
-                pkg = str(file_path.parent.relative_to(codemind_dir.parent))
+                pkg = file_path.parent.relative_to(codemind_dir.parent).as_posix()
             except ValueError:
-                pkg = str(Path(rel_path).parent)
+                pkg = Path(rel_path).parent.as_posix()
             node_id = f"{pkg}/{name}".replace("\\", "/")
             node = GraphNode(
                 id=node_id,
@@ -509,7 +511,7 @@ class AIEnricher:
         ext = file_path.suffix.lower()
         language = _EXT_TO_LANG.get(ext, ext.lstrip(".") or "unknown")
         try:
-            rel_path = str(file_path.relative_to(project_root))
+            rel_path = file_path.relative_to(project_root).as_posix()
         except ValueError:
             rel_path = str(file_path)
 

@@ -498,3 +498,17 @@ class TestFindUnindexedFiles:
         graph = _make_graph()
         found = _find_unindexed_files(tmp_path, "ProductService", graph, max_results=3)
         assert len(found) <= 3
+
+
+def test_add_component_stores_forward_slashes(tmp_path: Path):
+    """A path typed the Windows way is stored the same as everywhere else."""
+    from codemind.ai.enricher import add_component_to_graph
+    from codemind.core.graph import CodeGraph
+
+    (tmp_path / ".codemind").mkdir()
+    node = add_component_to_graph(
+        CodeGraph(project="t", scanned_at=""), tmp_path / ".codemind", "AuthService", "service",
+        "lib\\services\\auth_service.dart", "dart",
+    )
+    assert node.file == "lib/services/auth_service.dart"
+    assert node.package == "lib/services"

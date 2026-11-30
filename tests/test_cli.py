@@ -1,8 +1,10 @@
 """Tests for CodeMind CLI and core functionality."""
 
+import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from typer.testing import CliRunner
 
 from codemind.cli import app
@@ -436,6 +438,7 @@ class TestInstallHook:
         content = (project_dir / ".git" / "hooks" / "pre-commit").read_text()
         assert "codemind check --pre-commit" in content
 
+    @pytest.mark.skipif(os.name == "nt", reason="Windows has no executable bit")
     def test_install_hook_is_executable(self, tmp_path: Path) -> None:
         import stat
         project_dir = self._init_git(tmp_path)

@@ -33,16 +33,6 @@ TARGETS = {
 # npm's spam filter refused the unscoped Windows name, so that one lives under our scope.
 NAMES = {("win32", "x64"): "@onixsolutions/codemind-sh-win32-x64"}
 
-# npm versions cannot be replaced. The first darwin packages for 0.4.0 were published without
-# the files that are symbolic links in the archive (npm drops links), so they do not start.
-# The corrected ones carry a revision; the main package pins these exact versions.
-REVISIONS = {("0.4.0", "darwin"): "0.4.0-1"}
-
-
-def platform_version(ver: str, os_name: str) -> str:
-    return REVISIONS.get((ver, os_name), ver)
-
-
 def replace_links(folder: Path) -> None:
     """npm leaves symbolic links out of a package: turn file links into copies, drop folder links."""
     links = [p for p in folder.rglob("*") if p.is_symlink()]
@@ -96,14 +86,14 @@ def build(require_all: bool) -> list[Path]:
         with tarfile.open(archive) as tar:
             tar.extractall(pkg_dir, filter="tar") if hasattr(tarfile, "tar_filter") else tar.extractall(pkg_dir)
         replace_links(pkg_dir)
-        meta = common(name, platform_version(ver, os_name), f"CodeMind prebuilt program for {os_name} {cpu}. Install codemind-sh instead.")
+        meta = common(name, ver, f"CodeMind prebuilt program for {os_name} {cpu}. Install codemind-sh instead.")
         meta.update({"os": [os_name], "cpu": [cpu], "files": ["codemind"]})
         (pkg_dir / "package.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         (pkg_dir / "README.md").write_text(
             f"Prebuilt CodeMind program for {os_name} {cpu}. Install `codemind-sh` instead.\n",
             encoding="utf-8",
         )
-        built[name] = platform_version(ver, os_name)
+        built[name] = ver
 
     main_dir = OUT / MAIN
     shutil.copytree(ROOT / "npm" / MAIN, main_dir)
@@ -113,7 +103,7 @@ def build(require_all: bool) -> list[Path]:
         "bin": {"codemind": "bin/codemind.js", "codemind-sh": "bin/codemind.js"},
         "files": ["bin"],
         "engines": {"node": ">=18"},
-        "optionalDependencies": {package_name(o, c): platform_version(ver, o) for o, c in TARGETS.values()},
+        "optionalDependencies": {package_name(o, c): ver for o, c in TARGETS.values()},
     })
     (main_dir / "package.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 

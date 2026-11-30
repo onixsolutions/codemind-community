@@ -2,6 +2,18 @@
 
 All notable changes to CodeMind are documented here.
 
+## 0.4.1 — unreleased
+
+### Fixed
+- **Graphs made on Windows use forward slashes in file paths**, for files indexed with
+  `index_file` and `add_component`. A graph shared between Windows and macOS or Linux
+  teammates no longer shows path differences.
+- **npm on macOS:** the first `0.4.0` platform packages left out files the program needs;
+  `codemind-sh` already installs corrected ones. From this release the platform packages
+  carry the normal version number again.
+- The Windows package on npm is `@onixsolutions/codemind-sh-win32-x64`. Nothing changes
+  for users: `npx codemind-sh` picks it automatically.
+
 ## 0.4.0 — 2026-11-29
 
 ### Added

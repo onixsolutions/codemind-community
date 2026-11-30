@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 import textwrap
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from codemind.parser.python_parser import PythonParser
 
 def _parse(src: str, filename: str = "test.py", root: str = ".") -> ParseResult:
     parser = PythonParser()
-    tmp = Path("/tmp") / filename
+    tmp = Path(tempfile.mkdtemp()) / filename
     tmp.write_text(textwrap.dedent(src), encoding="utf-8")
     return parser.parse(tmp, Path(root))
 
