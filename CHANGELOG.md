@@ -2,7 +2,7 @@
 
 All notable changes to CodeMind are documented here.
 
-## Unreleased
+## 0.5.0 — 2026-12-01
 
 ### Added
 - **Structured output from every MCP tool.** Each result now also arrives as JSON
