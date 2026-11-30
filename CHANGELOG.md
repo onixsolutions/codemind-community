@@ -5,9 +5,8 @@ All notable changes to CodeMind are documented here.
 ## Unreleased
 
 ### Added
-- **Homebrew** (macOS and Linux): `brew tap onixsolutions/codemind
-  https://github.com/onixsolutions/codemind-community`, then
-  `brew install onixsolutions/codemind/codemind`. Installs the standalone program.
+- **Homebrew** (macOS and Linux): `brew install onixsolutions/tap/codemind`. Installs the
+  standalone program.
 
 ## 0.4.1 — 2026-11-30
 

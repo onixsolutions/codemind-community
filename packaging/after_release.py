@@ -6,6 +6,10 @@ Run after the release workflow for that tag has finished. Downloads the release'
 ``checksums.txt``, sets the version in the plugin manifest and both launchers, and rewrites
 the Homebrew formula. Commit the result on a branch: the "Plugin against the release" and
 "Homebrew formula" workflows then prove it on every platform before it is merged.
+
+Once merged, copy ``Formula/codemind.rb`` to the tap repository
+(github.com/onixsolutions/homebrew-tap, same path) and push: that is the copy
+``brew install onixsolutions/tap/codemind`` reads.
 """
 from __future__ import annotations
 

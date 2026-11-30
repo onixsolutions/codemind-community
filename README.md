@@ -56,8 +56,7 @@ pip install codemind-sh                            # Python 3.11+
 With Homebrew (macOS and Linux):
 
 ```bash
-brew tap onixsolutions/codemind https://github.com/onixsolutions/codemind-community
-brew install onixsolutions/codemind/codemind
+brew install onixsolutions/tap/codemind
 ```
 
 ```bash
