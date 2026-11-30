@@ -4,3 +4,4 @@ plugin/bin/codemind-mcp text eol=lf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 plugin/bin/checksums.txt text eol=lf
+Formula/*.rb text eol=lf

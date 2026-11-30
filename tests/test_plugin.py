@@ -133,3 +133,14 @@ class TestLauncher:
         version = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
         for line in (PLUGIN / "bin" / "checksums.txt").read_text(encoding="utf-8").splitlines():
             assert re.fullmatch(rf"[0-9a-f]{{64}}  codemind-{re.escape(version)}-[a-z0-9-]+\.tar\.gz", line), line
+
+
+def test_homebrew_formula_matches_the_plugin_release() -> None:
+    """The formula is generated from the plugin's version and checksums; it must not drift."""
+    import importlib.util
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("build_formula", root / "packaging" / "build_formula.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert (root / "Formula" / "codemind.rb").read_text(encoding="utf-8") == module.formula()

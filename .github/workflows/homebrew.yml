@@ -1,0 +1,45 @@
+name: Homebrew formula
+
+# Installs the formula exactly as a user would (tap, install, test) and runs the program.
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "Formula/**"
+      - "packaging/build_formula.py"
+      - ".github/workflows/homebrew.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: homebrew-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-22.04]
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Make brew available (Linux)
+        if: runner.os == 'Linux'
+        run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+      - name: Tap, install, test
+        run: |
+          git switch -c tap-under-test
+          brew tap onixsolutions/codemind "$GITHUB_WORKSPACE"
+          brew install onixsolutions/codemind/codemind
+          brew test onixsolutions/codemind/codemind
+      - name: Run the installed program
+        run: python packaging/smoke_test.py "$(brew --prefix)/bin/codemind"
