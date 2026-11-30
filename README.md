@@ -153,7 +153,7 @@ A component is `{id, name, type, file}` wherever one is listed. The subject of a
 | `enrich_node`, `add_component` | `component` |
 | `index_file` | `file`, `language`, `content`, `message` (what to do with it) |
 
-Counts are always exact. Through MCP, the two `impact_analysis` lists hold at most the 200
+Counts are always exact. Through MCP, the two `impact_analysis` lists hold at most the 100
 nearest dependents each, so one call cannot flood an AI client's context; when that happens the
 result has `truncated: true`. The command line has no such limit.
 

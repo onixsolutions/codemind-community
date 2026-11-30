@@ -48,7 +48,9 @@ class ToolResult(str):
 
 # Most results are far below this. It bounds the rare hub component in a very large project so
 # a single tool call cannot flood an AI client's context. Counts stay exact; the CLI has no limit.
-MCP_LIST_LIMIT = 200
+# Sized for Claude Code, which cuts a tool result off at 25,000 tokens and saves text over
+# 50,000 characters to a file: two lists of 100 entries stay under both.
+MCP_LIST_LIMIT = 100
 
 
 def _ok(text: str, **data: object) -> ToolResult:

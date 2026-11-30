@@ -43,7 +43,7 @@ All notable changes to CodeMind are documented here.
   dependents, `get_connections` the first 10 methods, `find_for_task` 8 of its 15 matches,
   `get_pattern` 5 extra classes and `trace_request` 5 dependencies. All are complete now.
   `find_components` and `find_for_task` still return their best 20 and 15 matches, and now say how
-  many matched in total. One bound remains: through MCP, `impact_analysis` lists at most the 200
+  many matched in total. One bound remains: through MCP, `impact_analysis` lists at most the 100
   nearest dependents per group (counts stay exact); `codemind impact --json` lists all.
 - Clients that prefer structured content (Claude Code does) now show the model the JSON form of
   each result where they showed the markdown before.
