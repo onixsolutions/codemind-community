@@ -482,24 +482,7 @@ _ROUTE_BEARING_LANGS = frozenset({"java", "typescript", "python"})
 # the source has no mapping annotations at all. The specification names each operation
 # (``operationId``); the generated interface, and so the controller, has a method of that name.
 
-_OPENAPI_FILE_NAMES = ("openapi", "swagger", "api-docs", "api")
-_OPENAPI_SUFFIXES = (".yml", ".yaml", ".json")
-_OPENAPI_SKIP_DIRS = {"node_modules", "target", "build", "dist", ".git", ".codemind", ".venv", "venv"}
 _HTTP_METHODS = ("get", "post", "put", "delete", "patch")
-
-
-def _openapi_files(project_root: Path) -> list[Path]:
-    import os
-
-    found: list[Path] = []
-    for folder, dirs, files in os.walk(project_root):
-        # Prune before descending: node_modules alone can hold a hundred thousand files.
-        dirs[:] = [d for d in dirs if d not in _OPENAPI_SKIP_DIRS and not d.startswith(".")]
-        for name in files:
-            lower = name.lower()
-            if lower.endswith(_OPENAPI_SUFFIXES) and lower.startswith(_OPENAPI_FILE_NAMES):
-                found.append(Path(folder) / name)
-    return sorted(found)
 
 
 def _openapi_operations(spec_file: Path) -> list[tuple[str, str, str]]:
@@ -543,13 +526,15 @@ def _openapi_operations(spec_file: Path) -> list[tuple[str, str, str]]:
 def enrich_graph_with_openapi_routes(graph: CodeGraph, project_root: Path) -> int:
     """Give routes to backend classes that implement operations of an OpenAPI specification.
 
-    A class gets an operation's route when it has a method named after the ``operationId`` and
-    is a controller (by type, or by a name ending in Controller, Resource or Api). Returns the
+    A class gets an operation's route when it implements a generated API interface (a name ending
+    in ``Api`` or ``ApiDelegate``) and has a method named after the ``operationId``. Returns the
     number of routes added.
     """
     operations: dict[str, list[str]] = {}
-    for spec_file in _openapi_files(project_root):
-        for operation_id, _method, path in _openapi_operations(spec_file):
+    from codemind.router.project_files import find_project_files, parsed_once
+
+    for spec_file in find_project_files(project_root).spec_files:
+        for operation_id, _method, path in parsed_once("openapi", spec_file, _openapi_operations):
             operations.setdefault(operation_id, []).append(path)
     if not operations:
         return 0
@@ -558,10 +543,10 @@ def enrich_graph_with_openapi_routes(graph: CodeGraph, project_root: Path) -> in
     for node in graph.nodes.values():
         if node.language not in ("java", "kotlin") or not node.methods:
             continue
-        is_controller = node.type == "controller" or node.name.endswith(
-            ("Controller", "Resource", "Endpoint", "ApiDelegateImpl")
-        )
-        if not is_controller:
+        # Only a class that implements a generated API interface (OwnersApi, PetsApiDelegate).
+        # A method that merely shares its name with an operation is not evidence: a project may
+        # keep the specification of an API it only calls.
+        if not any(i.endswith(("Api", "ApiDelegate")) for i in (node.interfaces or [])):
             continue
         paths = [p for m in node.methods for p in operations.get(m, [])]
         if not paths:

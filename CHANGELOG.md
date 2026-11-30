@@ -17,11 +17,15 @@ All notable changes to CodeMind are documented here.
 
 ### Fixed
 - **Frontend-to-backend links on projects that do not write `/api/...` literally.** Checked
-  against two widely used public Spring + Angular projects, where no correct link was found
-  before:
+  against six public Spring + Angular projects; on five of them no correct link was found
+  before, and all six produce links now (one of them only partly):
   - Angular URLs built from any field or base variable are understood:
     `entityUrl = environment.REST_API_URL + 'owners'`, `` `${serverApiUrl}api/bank-accounts` ``,
     `getEndpointFor('api/users')`, and calls such as `this.http.get(this.entityUrl + '/' + id)`.
+  - A URL kept in a local variable (`const url = ...; this.http.get(url)`), built from
+    constants, including one-word constants imported from a neighbouring file.
+  - Calls made through a project's own HTTP wrapper service
+    (`this.apiRequest.get('api/orders')`) are read like `HttpClient` calls.
   - Spring controllers whose Javadoc contains the word "class" no longer lose their
     `@RequestMapping` prefix.
   - **OpenAPI / Swagger files are a route source.** Controllers that implement interfaces
@@ -30,6 +34,9 @@ All notable changes to CodeMind are documented here.
     (a context path, or a base URL variable), if two literal segments agree.
   - The root route `/` and bare `/api` no longer link a service to every controller, and call
     paths that are only a variable are dropped.
+- **Saving a file is faster in full-stack projects.** The cross-layer pass that runs after each
+  save searched the whole project, `node_modules` included, every time. It now prunes excluded
+  folders and remembers what it found.
 
 ### Changed
 - **Results are no longer cut short.** `impact_analysis` listed only the first 10 indirect

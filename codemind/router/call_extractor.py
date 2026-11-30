@@ -54,11 +54,6 @@ _ENV_API_URL_RE = re.compile(
     r'\bapiUrl\s*:\s*["\']([^"\']+)["\']',
     re.MULTILINE,
 )
-_ENV_FILE_GLOBS = (
-    "environments/environment.ts",
-    "environments/environment.prod.ts",
-    "src/environments/environment.ts",
-)
 
 
 def _angular_env_api_path(project_root: Path) -> str:
@@ -67,20 +62,21 @@ def _angular_env_api_path(project_root: Path) -> str:
     For example, ``apiUrl: 'http://localhost:8081/api'`` → ``/api``.
     Returns ``""`` if not found.
     """
-    for pattern in _ENV_FILE_GLOBS:
-        for env_file in project_root.rglob(pattern):
-            try:
-                content = env_file.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            m = _ENV_API_URL_RE.search(content)
-            if m:
-                url = m.group(1)
-                # Strip protocol+host, keep only path portion
-                if "://" in url:
-                    url = url.split("://", 1)[1]  # remove http://
-                    url = url[url.find("/"):]      # remove host:port, keep /path
-                return url.rstrip("/")
+    from codemind.router.project_files import find_project_files
+
+    for env_file in find_project_files(project_root).env_files:
+        try:
+            content = env_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        m = _ENV_API_URL_RE.search(content)
+        if m:
+            url = m.group(1)
+            # Strip protocol+host, keep only path portion
+            if "://" in url:
+                url = url.split("://", 1)[1]  # remove http://
+                url = url[url.find("/"):]      # remove host:port, keep /path
+            return url.rstrip("/")
     return ""
 
 
@@ -220,6 +216,11 @@ _FIELD_DECL_RE = re.compile(
     r'(\w+)\s*(?::\s*[\w<>\[\], |]+?)?\s*=\s*([^;\n]*[`"\'][^;\n]*)',
     re.MULTILINE,
 )
+_WORD_CONST_RE = re.compile(
+    r'^[ \t]*(?:export\s+)?const\s+([A-Z][A-Z0-9_]*)\s*(?::\s*string)?\s*=\s*[`"\']([\w\-./]+)[`"\']\s*;?\s*$',
+    re.MULTILINE,
+)
+_LOCAL_DECL_RE = r'\b(?:const|let|var)\s+%s\s*(?::\s*[\w<>\[\]]+)?\s*=\s*([^;]+);'
 _EXPR_PART_RE = re.compile(r'`[^`]*`|"[^"]*"|\'[^\']*\'|[^+`"\']+')
 _QUOTED_RE = re.compile(r'`([^`]*)`|"([^"]*)"|\'([^\']*)\'')
 _TEMPLATE_VAR_RE = re.compile(r'\$\{([^}]*)\}')
@@ -254,17 +255,18 @@ def _url_path(url: str) -> str:
 
 def _angular_env_paths(project_root: Path) -> dict[str, str]:
     """String values in Angular environment files, as paths: ``{REST_API_URL: '/petclinic/api/'}``."""
+    from codemind.router.project_files import find_project_files
+
     values: dict[str, str] = {}
-    for pattern in _ENV_FILE_GLOBS:
-        for env_file in project_root.rglob(pattern):
-            try:
-                content = env_file.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            for m in _ENV_VALUE_RE.finditer(content):
-                value = m.group(2)
-                if value.startswith(("http://", "https://", "/")):
-                    values.setdefault(m.group(1), _url_path(value))
+    for env_file in find_project_files(project_root).env_files:
+        try:
+            content = env_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in _ENV_VALUE_RE.finditer(content):
+            value = m.group(2)
+            if value.startswith(("http://", "https://", "/")):
+                values.setdefault(m.group(1), _url_path(value))
     return values
 
 
@@ -311,9 +313,17 @@ def _eval_url_expr(expr: str, fields: dict[str, str], env: dict[str, str]) -> st
     return text
 
 
-def _extract_url_fields(source: str, env: dict[str, str]) -> dict[str, str]:
-    """Fields and constants whose value is a URL expression: ``{entityUrl: '/petclinic/api/owners'}``."""
-    fields: dict[str, str] = {}
+def _extract_url_fields(
+    source: str, env: dict[str, str], imported: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Fields and constants whose value is a URL expression: ``{entityUrl: '/petclinic/api/owners'}``.
+
+    *imported* holds one-word constants defined in files this one imports.
+    """
+    fields: dict[str, str] = dict(imported or {})
+    # Plain one-word constants, e.g. ``const URL_ITEMS = 'persons'``: usable as a path segment.
+    for m in _WORD_CONST_RE.finditer(source):
+        fields[m.group(1)] = m.group(2)
     for _ in range(2):  # a second pass resolves fields built from other fields
         for m in _FIELD_DECL_RE.finditer(source):
             value = _eval_url_expr(m.group(2), fields, env)
@@ -357,20 +367,57 @@ def _finish_path(value: str) -> str | None:
     return path if literal else None
 
 
-def _extract_angular_calls_general(source: str, node_id: str, env: dict[str, str]) -> list[ApiCall]:
-    """HTTP calls whose URL is any expression: a field, a concatenation, a template, a helper."""
+def _local_value(source: str, name: str, before: int, fields: dict[str, str],
+                 env: dict[str, str]) -> str | None:
+    """The value of local variable *name* from its nearest declaration above position *before*."""
+    window = source[max(0, before - 2000):before]
+    found = list(re.finditer(_LOCAL_DECL_RE % re.escape(name), window))
+    return _eval_url_expr(found[-1].group(1), fields, env) if found else None
+
+
+def http_wrapper_fields(source: str, wrapper_names: set[str]) -> list[str]:
+    """Fields of this class whose type is one of the project's own HTTP wrapper services."""
+    if not wrapper_names:
+        return []
+    names = "|".join(re.escape(n) for n in sorted(wrapper_names))
+    typed = re.findall(rf'\b(\w+)\s*:\s*(?:{names})\b', source)
+    injected = re.findall(rf'\b(\w+)\s*=\s*inject\(\s*(?:{names})\s*\)', source)
+    return list(dict.fromkeys(typed + injected))
+
+
+def _extract_angular_calls_general(
+    source: str, node_id: str, env: dict[str, str], wrapper_fields: list[str] | None = None,
+    imported: dict[str, str] | None = None,
+) -> list[ApiCall]:
+    """HTTP calls whose URL is any expression: a field, a concatenation, a template, a helper.
+
+    *wrapper_fields* names fields holding the project's own HTTP wrapper service; calls such as
+    ``this.apiRequest.get('api/orders')`` are then read like ``this.http.get``.
+    """
     source = _strip_ts_comments(source)
-    fields = _extract_url_fields(source, env)
+    fields = _extract_url_fields(source, env, imported)
+    call_sites = list(_HTTP_CALL_RE.finditer(source))
+    if wrapper_fields:
+        receivers = "|".join(re.escape(f) for f in wrapper_fields)
+        call_sites += re.finditer(
+            rf'\b(?:{receivers})\s*\.\s*(get|post|put|delete|patch)\s*(?:<[^(;]*?>)?\s*\(',
+            source,
+        )
     calls: list[ApiCall] = []
-    for m in _HTTP_CALL_RE.finditer(source):
+    for m in call_sites:
         argument = _first_argument(source, m.end())
         if not argument.strip():
             continue
-        value = _eval_url_expr(argument, fields, env)
+        bare = argument.strip()
+        value = None
+        if re.fullmatch(r"\w+", bare):
+            # A local variable: its nearest declaration above the call, not a same-named one
+            # in another method.
+            value = _local_value(source, bare, m.start(), fields, env)
         if value is None:
-            bare = argument.strip()
-            bare = bare[5:] if bare.startswith("this.") else bare
-            value = fields.get(bare)
+            value = _eval_url_expr(argument, fields, env)
+        if value is None:
+            value = fields.get(bare[5:] if bare.startswith("this.") else bare)
         if not value:
             continue
         path = _finish_path(value)
@@ -626,6 +673,56 @@ def _read_imported_gql_calls(source: str, src_path: Path, node_id: str) -> list[
 # ── Graph-level API call enrichment ──────────────────────────────────────────
 
 
+_HTTP_VERBS = {"get", "post", "put", "delete", "patch"}
+
+
+def _imported_word_constants(source: str, src_path: Path) -> dict[str, str]:
+    """One-word string constants from the files *source* imports with a relative path.
+
+    ``import { URL_ITEMS } from './item.constants'`` with ``export const URL_ITEMS = 'persons'``
+    there gives ``{URL_ITEMS: 'persons'}``.
+    """
+    from codemind.router.project_files import parsed_once
+
+    constants: dict[str, str] = {}
+    for m in _TS_IMPORT_RE.finditer(source):
+        imported_file = _resolve_ts_import(src_path, m.group(1))
+        if imported_file is None:
+            continue
+        constants.update(parsed_once("word-constants", imported_file, _word_constants_in))
+    return constants
+
+
+def _word_constants_in(path: Path) -> dict[str, str]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    return {m.group(1): m.group(2) for m in _WORD_CONST_RE.finditer(text)}
+
+
+def _http_wrapper_services(graph: CodeGraph, project_root: Path) -> set[str]:
+    """Names of the project's own HTTP wrapper services.
+
+    A wrapper is a TypeScript service that uses ``HttpClient`` and has methods named after HTTP
+    verbs taking the URL from the caller (``get(url, params)``). Other services call the wrapper,
+    not ``HttpClient``, so their calls are only visible once the wrapper is known.
+    """
+    names: set[str] = set()
+    for node in graph.nodes.values():
+        if node.language != "typescript" or node.type != "service" or not node.file:
+            continue
+        if len(_HTTP_VERBS & {m.lower() for m in node.methods}) < 2:
+            continue
+        try:
+            source = (project_root / node.file).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "HttpClient" in source:
+            names.add(node.name)
+    return names
+
+
 def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
     """Scan frontend nodes for outgoing HTTP / GraphQL calls and store in metadata.
 
@@ -643,6 +740,7 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
     # Resolve Angular environment apiUrl once for the whole project
     env_api_path = _angular_env_api_path(project_root)
     env_paths = _angular_env_paths(project_root)
+    wrappers = _http_wrapper_services(graph, project_root)
 
     for node in graph.nodes.values():
         if not node.file or node.language != "typescript":
@@ -660,7 +758,10 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
         # REST + Axios: only from recognised frontend node types
         if node.type in {"component", "service"}:
             calls.extend(_extract_angular_calls(source, node.id, env_api_path))
-            calls.extend(_extract_angular_calls_general(source, node.id, env_paths))
+            calls.extend(_extract_angular_calls_general(
+                source, node.id, env_paths, http_wrapper_fields(source, wrappers - {node.name}),
+                _imported_word_constants(source, src_path),
+            ))
             calls.extend(_extract_react_calls(source, node.id))
             calls.extend(_extract_axios_instance_calls(source, node.id))
 

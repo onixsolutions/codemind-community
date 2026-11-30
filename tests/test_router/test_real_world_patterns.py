@@ -93,6 +93,65 @@ class TestFrontendUrlExpressions:
         }"""
         assert _paths(source) == []
 
+    def test_url_in_a_local_variable_built_from_a_constant(self) -> None:
+        source = """
+        const URL_ITEMS = 'persons';
+        export class ItemService {
+          backendUrl: string;
+          constructor(private http: HttpClient) { this.backendUrl = environment.backend; }
+          getItem(id: number) {
+            const url = `${this.backendUrl}/${URL_ITEMS}/${id}`;
+            return this.http.get<Item>(url).pipe(map(r => r.data));
+          }
+          list() {
+            const url = `${this.backendUrl}/${URL_ITEMS}`;
+            return this.http.get<Item[]>(url);
+          }
+        }"""
+        assert _paths(source) == ["/persons/{*}", "/persons"]
+
+    def test_constant_imported_from_a_neighbouring_file(self, tmp_path: Path) -> None:
+        (tmp_path / "item.constants.ts").write_text(
+            "export const URL_ITEMS = 'continents';\nexport const PAGE = 20;\n", encoding="utf-8")
+        service = tmp_path / "item.service.ts"
+        service.write_text("""
+            import { URL_ITEMS } from './item.constants';
+            export class ItemService {
+              list() {
+                const url = `${this.backendUrl}/${URL_ITEMS}`;
+                return this.http.get<Item[]>(url);
+              }
+            }""", encoding="utf-8")
+        g = CodeGraph.empty("p")
+        g.add_node(GraphNode(id="item.service", name="ItemService", type="service",
+                             language="typescript", package="", file="item.service.ts"))
+        enrich_graph_with_api_calls(g, tmp_path)
+        assert g.nodes["item.service"].metadata["api_calls"] == ["/continents"]
+
+    def test_calls_through_the_projects_own_http_wrapper(self, tmp_path: Path) -> None:
+        (tmp_path / "api-request.service.ts").write_text("""
+            export class ApiRequestService {
+              constructor(private http: HttpClient, private appConfig: AppConfig) {}
+              get(url: string, params?: any) { return this.http.get(this.appConfig.base + url); }
+              post(url: string, body: any) { return this.http.post(this.appConfig.base + url, body); }
+            }""", encoding="utf-8")
+        (tmp_path / "order.service.ts").write_text("""
+            export class OrderService {
+              constructor(private apiRequest: ApiRequestService, private form: FormGroup) {}
+              list(params: any) { return this.apiRequest.get('api/orders', params); }
+              name() { return this.form.get('customer'); }
+            }""", encoding="utf-8")
+        g = CodeGraph.empty("p")
+        g.add_node(GraphNode(id="api-request.service", name="ApiRequestService", type="service",
+                             language="typescript", package="", file="api-request.service.ts",
+                             methods=["get", "post"]))
+        g.add_node(GraphNode(id="order.service", name="OrderService", type="service",
+                             language="typescript", package="", file="order.service.ts",
+                             methods=["list", "name"]))
+        enrich_graph_with_api_calls(g, tmp_path)
+        assert g.nodes["order.service"].metadata["api_calls"] == ["/api/orders"]  # not /customer
+        assert not (g.nodes["api-request.service"].metadata or {}).get("api_calls")
+
     def test_absolute_url_keeps_only_its_path(self) -> None:
         source = "export class S { go() { return this.http.get('http://localhost:8080/api/vets'); } }"
         assert _paths(source) == ["/api/vets"]
@@ -180,10 +239,13 @@ paths:
         g = CodeGraph.empty("p")
         g.add_node(GraphNode(id="c.OwnerRestController", name="OwnerRestController", type="controller",
                              language="java", package="c", file="backend/src/OwnerRestController.java",
-                             methods=["listOwners", "addOwner", "getOwner"]))
+                             methods=["listOwners", "addOwner", "getOwner"], interfaces=["OwnersApi"]))
         g.add_node(GraphNode(id="c.VetRestController", name="VetRestController", type="controller",
                              language="java", package="c", file="backend/src/VetRestController.java",
-                             methods=["listVets"]))
+                             methods=["listVets"], interfaces=["VetsApi"]))
+        g.add_node(GraphNode(id="c.LegacyController", name="LegacyController", type="controller",
+                             language="java", package="c", file="backend/src/LegacyController.java",
+                             methods=["listOwners"], interfaces=["Serializable"]))
         g.add_node(GraphNode(id="c.OwnerMapper", name="OwnerMapper", type="class", language="java",
                              package="c", file="backend/src/OwnerMapper.java", methods=["getOwner"]))
         g.add_node(GraphNode(id="frontend/src/owner.service", name="OwnerService", type="service",
@@ -197,7 +259,9 @@ paths:
         assert g.nodes["c.OwnerRestController"].metadata["routes"] == [
             "/petclinic/api/owners", "/petclinic/api/owners/{*}"]
         assert g.nodes["c.VetRestController"].metadata["routes"] == ["/petclinic/api/vets"]
-        assert not (g.nodes["c.OwnerMapper"].metadata or {}).get("routes")  # not a controller
+        # Sharing a method name with an operation is not enough.
+        assert not (g.nodes["c.OwnerMapper"].metadata or {}).get("routes")
+        assert not (g.nodes["c.LegacyController"].metadata or {}).get("routes")
 
     def test_frontend_service_links_to_the_controller(self, tmp_path: Path) -> None:
         g, root = self._project(tmp_path)

@@ -31,6 +31,7 @@ Two complementary strategies are used:
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
 
 # ── Path-match helpers ────────────────────────────────────────────────────────
 
+@lru_cache(maxsize=131072)
 def _paths_match(frontend_path: str, backend_path: str) -> bool:
     """Check if a frontend call path matches a backend route.
 
@@ -80,6 +82,10 @@ def _suffix_match(frontend_path: str, backend_path: str) -> bool:
     segment with the end of the longer one and have two literal segments, at least one of them
     specific: a single word such as ``/dashboard`` ends too many unrelated routes to be evidence.
     """
+    f_last = frontend_path.rsplit("/", 1)[-1]
+    b_last = backend_path.rsplit("/", 1)[-1]
+    if f_last != b_last and f_last != "{*}" and b_last != "{*}":
+        return False  # the common case: the paths end differently
     f_segs = [s for s in frontend_path.strip("/").split("/") if s]
     b_segs = [s for s in backend_path.strip("/").split("/") if s]
     short, long = (f_segs, b_segs) if len(f_segs) <= len(b_segs) else (b_segs, f_segs)

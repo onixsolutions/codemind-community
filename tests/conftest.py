@@ -191,3 +191,13 @@ def initialized_project(tmp_project: Path) -> CodemindProject:
     project = CodemindProject(tmp_project)
     project.initialize(config)
     return project
+
+
+@pytest.fixture(autouse=True)
+def _fresh_router_file_search():
+    """The router remembers its project file search for a few seconds; tests must not share it."""
+    from codemind.router.project_files import clear_cache
+
+    clear_cache()
+    yield
+    clear_cache()
