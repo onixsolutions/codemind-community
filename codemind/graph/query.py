@@ -414,8 +414,8 @@ def format_connections(result: ConnectionResult) -> str:
     return "\n".join(lines)
 
 
-def format_impact(result: ImpactResult) -> str:
-    """Render an ImpactResult as human-readable text."""
+def format_impact(result: ImpactResult, limit: int | None = None) -> str:
+    """Render an ImpactResult as text. With *limit*, list at most that many per group, nearest first."""
     lines = [
         f"## Impact analysis for `{result.node.name}`",
         f"Changing `{result.node.name}` directly affects **{len(result.direct)}** "
@@ -423,14 +423,21 @@ def format_impact(result: ImpactResult) -> str:
     ]
     if result.direct:
         lines.append("### Direct dependents (distance 1)")
-        for n in result.direct:
+        for n in result.direct[:limit]:
             lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`")
+        if limit is not None and len(result.direct) > limit:
+            lines.append(f"  *…{len(result.direct) - limit} more not listed*")
     if result.indirect:
         lines.append("\n### Indirect dependents (distance 2+)")
-        for n in result.indirect:
+        for n in result.indirect[:limit]:
             distance = result.distances.get(n.id)
             hops = f" — distance {distance}" if distance else ""
             lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`{hops}")
+        if limit is not None and len(result.indirect) > limit:
+            lines.append(
+                f"  *…{len(result.indirect) - limit} more not listed (the nearest are shown). "
+                "`codemind impact <component> --json` prints all of them.*"
+            )
     return "\n".join(lines)
 
 
@@ -465,9 +472,9 @@ def format_task_result(result: TaskResult) -> str:
                 f"- **`{fc.node.name}`** ({fc.node.type}) — `{fc.node.package}`"
             )
             if fc.node.methods:
-                lines.append(
-                    f"  Methods: {', '.join(f'`{m}`' for m in fc.node.methods)}"
-                )
+                shown = ", ".join(f"`{m}`" for m in fc.node.methods[:5])
+                more = len(fc.node.methods) - 5
+                lines.append(f"  Methods: {shown}" + (f" (+{more} more)" if more > 0 else ""))
     if result.gaps:
         lines.append("\n## Gaps detected\n")
         for gap in result.gaps:
@@ -507,21 +514,20 @@ def format_pattern(pattern: DomainPattern) -> str:
 
 
 def node_ref(node: GraphNode) -> dict:
-    """The short form of a component, used wherever one is listed."""
-    return {
-        "id": node.id,
-        "name": node.name,
-        "type": node.type,
-        "language": node.language,
-        "package": node.package,
-        "file": node.file,
-    }
+    """The short form of a component, used wherever one is listed.
+
+    Kept small on purpose: lists of these are most of every result, and an AI client pays for
+    each character. The full form is one ``get_connections`` call away.
+    """
+    return {"id": node.id, "name": node.name, "type": node.type, "file": node.file}
 
 
 def node_detail(node: GraphNode) -> dict:
     """The full form of a component, used for the subject of a query."""
     meta = node.metadata or {}
     data = node_ref(node)
+    data["language"] = node.language
+    data["package"] = node.package
     data["methods"] = list(node.methods)
     data["annotations"] = list(node.annotations)
     for key in ("ai_notes", "description", "routes", "api_calls"):
@@ -544,21 +550,34 @@ def connections_to_dict(result: ConnectionResult) -> dict:
     }
 
 
-def impact_to_dict(result: ImpactResult) -> dict:
+def impact_to_dict(result: ImpactResult, limit: int | None = None) -> dict:
+    """Counts are always exact. With *limit*, each list holds at most that many, nearest first."""
     def with_distance(node: GraphNode) -> dict:
         return {**node_ref(node), "distance": result.distances.get(node.id, 1)}
 
-    return {
+    data = {
         "component": node_ref(result.node),
         "direct_count": len(result.direct),
         "indirect_count": len(result.indirect),
-        "direct": [with_distance(n) for n in result.direct],
-        "indirect": [with_distance(n) for n in result.indirect],
+        "direct": [with_distance(n) for n in result.direct[:limit]],
+        "indirect": [with_distance(n) for n in result.indirect[:limit]],
     }
+    if limit is not None and max(len(result.direct), len(result.indirect)) > limit:
+        data["truncated"] = True
+        data["message"] = (
+            f"Lists are limited to the {limit} nearest dependents each; the counts are exact. "
+            "Run `codemind impact <component> --json` for all of them."
+        )
+    return data
 
 
 def found_to_dict(fc: FoundComponent) -> dict:
-    return {**node_ref(fc.node), "methods": list(fc.node.methods), "score": fc.score, "reason": fc.reason}
+    return {
+        **node_ref(fc.node),
+        "method_count": len(fc.node.methods),
+        "score": fc.score,
+        "reason": fc.reason,
+    }
 
 
 def task_to_dict(result: TaskResult) -> dict:

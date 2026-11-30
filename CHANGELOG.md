@@ -16,11 +16,12 @@ All notable changes to CodeMind are documented here.
   standalone program.
 
 ### Changed
-- **Nothing is cut off any more.** `impact_analysis` listed only the first 10 indirect dependents,
-  `get_connections` the first 10 methods, `find_for_task` 8 of its 15 matches, `get_pattern` 5 extra
-  classes and `trace_request` 5 dependencies. All are complete now, in the markdown and the JSON.
+- **Results are no longer cut short.** `impact_analysis` listed only the first 10 indirect
+  dependents, `get_connections` the first 10 methods, `find_for_task` 8 of its 15 matches,
+  `get_pattern` 5 extra classes and `trace_request` 5 dependencies. All are complete now.
   `find_components` and `find_for_task` still return their best 20 and 15 matches, and now say how
-  many matched in total.
+  many matched in total. One bound remains: through MCP, `impact_analysis` lists at most the 200
+  nearest dependents per group (counts stay exact); `codemind impact --json` lists all.
 - Clients that prefer structured content (Claude Code does) now show the model the JSON form of
   each result where they showed the markdown before.
 - Requires `mcp` 1.22 or newer (older 1.x releases no longer import with current `pydantic`).

@@ -942,7 +942,7 @@ def query(
         if component:
             result = tool_get_connections(graph, component)
         elif impact:
-            result = tool_impact_analysis(graph, impact)
+            result = tool_impact_analysis(graph, impact, max_items=None)
         elif pattern:
             result = tool_get_pattern(graph)
         else:
@@ -1530,7 +1530,7 @@ def impact(
             _print_json({"ok": False, "error": "no_graph",
                          "message": "No graph found. Run codemind scan first."})
             raise typer.Exit(1)
-        data = tool_impact_analysis(graph, component).data
+        data = tool_impact_analysis(graph, component, max_items=None).data
         _print_json(data)
         raise typer.Exit(0 if data.get("ok") else 1)
 

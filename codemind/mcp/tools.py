@@ -46,6 +46,11 @@ class ToolResult(str):
         return obj
 
 
+# Most results are far below this. It bounds the rare hub component in a very large project so
+# a single tool call cannot flood an AI client's context. Counts stay exact; the CLI has no limit.
+MCP_LIST_LIMIT = 200
+
+
 def _ok(text: str, **data: object) -> ToolResult:
     return ToolResult(text, {"ok": True, **data})
 
@@ -53,6 +58,14 @@ def _ok(text: str, **data: object) -> ToolResult:
 def _failed(error: str, text: str, **data: object) -> ToolResult:
     """A tool could not do what was asked. *text* is markdown; the plain form goes in the data."""
     return ToolResult(text, {"ok": False, "error": error, "message": _plain(text), **data})
+
+
+def _ref_or_id(graph: CodeGraph, node_id: str) -> dict:
+    """A component reference; for an id the graph has no node for, the same keys with what is known."""
+    node = graph.nodes.get(node_id) or graph.resolve(node_id)
+    if node:
+        return gq.node_ref(node)
+    return {"id": node_id, "name": node_id.rsplit(".", 1)[-1].rsplit("/", 1)[-1], "type": "unknown", "file": ""}
 
 
 def _plain(markdown: str) -> str:
@@ -141,7 +154,9 @@ def tool_get_connections(graph: CodeGraph, component: str) -> ToolResult:
     return _ok(gq.format_connections(result), **gq.connections_to_dict(result))
 
 
-def tool_impact_analysis(graph: CodeGraph, component: str) -> ToolResult:
+def tool_impact_analysis(
+    graph: CodeGraph, component: str, max_items: int | None = MCP_LIST_LIMIT
+) -> ToolResult:
     """Return the full impact of changing *component*.
 
     Args:
@@ -159,7 +174,7 @@ def tool_impact_analysis(graph: CodeGraph, component: str) -> ToolResult:
             "Run `codemind scan` first, or use `find_components` to search for the component.",
             query=component,
         )
-    data = gq.impact_to_dict(result)
+    data = gq.impact_to_dict(result, limit=max_items)
     if not result.direct and not result.indirect:
         note = "No known dependents in this project. It is safe to change without cascading effects."
         return _ok(
@@ -167,7 +182,7 @@ def tool_impact_analysis(graph: CodeGraph, component: str) -> ToolResult:
             f"It is safe to change without cascading effects.",
             **data, message=note,
         )
-    return _ok(gq.format_impact(result), **data)
+    return _ok(gq.format_impact(result, limit=max_items), **data)
 
 
 def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> ToolResult:
@@ -318,19 +333,22 @@ def tool_record_decision(
     from codemind.mcp.decisions import record_decision
 
     enriched = []
+    refs: list[dict] = []
     for name in components:
         node = graph.resolve(name)
         if node:
             enriched.append(f"{node.name} ({node.type}) — {node.package}")
+            refs.append({**gq.node_ref(node), "new": False})
         else:
             enriched.append(f"{name} (new)")
+            refs.append({"id": name, "name": name, "type": "unknown", "file": "", "new": True})
 
     path = record_decision(codemind_dir, summary, enriched, reason, pattern_notes)
     return _ok(
         f"Decision recorded: `{path.name}`\n\n"
         f"{len(enriched)} component(s) captured. "
         f"Future sessions will see this via `get_decisions`.",
-        file=path.name, summary=summary, components=enriched,
+        file=path.name, summary=summary, components=refs,
     )
 
 
@@ -440,7 +458,11 @@ def tool_trace_request(graph: CodeGraph, path: str) -> ToolResult:
                 ))
                 if deps:
                     lines.append(f"  - depends on: {', '.join(f'`{d}`' for d in deps)}")
-                backend_data.append({**gq.node_ref(node), "route": route, "depends_on": deps})
+                backend_data.append({
+                    **gq.node_ref(node),
+                    "route": route,
+                    "depends_on": [_ref_or_id(graph, d) for d in deps],
+                })
         lines.append("")
 
     if frontend_matches:
@@ -467,7 +489,9 @@ def tool_trace_request(graph: CodeGraph, path: str) -> ToolResult:
             s = src_node.name if src_node else src
             t = tgt_node.name if tgt_node else tgt
             lines.append(f"- `{s}` (frontend) → `{t}` (backend)")
-            cross_data.append({"frontend": s, "frontend_id": src, "backend": t, "backend_id": tgt})
+            cross_data.append({
+                "frontend": _ref_or_id(graph, src), "backend": _ref_or_id(graph, tgt),
+            })
 
     return _ok(
         "\n".join(lines),

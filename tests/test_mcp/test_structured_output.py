@@ -20,7 +20,7 @@ from codemind.core.graph import CodeGraph, GraphEdge, GraphNode
 from codemind.graph.store import GraphStore
 from codemind.mcp.server import _TOOLS, IndexingState, create_server
 
-NODE_KEYS = {"id", "name", "type", "language", "package", "file"}
+NODE_KEYS = {"id", "name", "type", "file"}
 
 
 def _node(node_id: str, name: str, kind: str, language: str = "java", **extra) -> GraphNode:
@@ -144,8 +144,9 @@ class TestEveryTool:
 class TestShapes:
     def test_get_connections(self, server) -> None:
         _, data = _call(server, "get_connections", {"component": "DeptService"})
-        assert NODE_KEYS <= set(data["component"])
+        assert NODE_KEYS | {"language", "package", "annotations"} <= set(data["component"])
         assert len(data["component"]["methods"]) == 30  # not cut to ten
+        assert set(data["injects"][0]) == NODE_KEYS  # list entries stay small
         assert [n["name"] for n in data["injects"]] == ["DeptRepository"]
         assert {n["name"] for n in data["injected_by"]} == {"DeptController", "Link0"}
         for key in ("calls", "implements", "called_by", "calls_backend", "called_by_frontend"):
@@ -165,8 +166,20 @@ class TestShapes:
         assert len(data["indirect"]) == 26
         assert data["direct"][0] == {**data["direct"][0], "name": "DeptService", "distance": 1}
         assert max(n["distance"] for n in data["indirect"]) == 26
-        assert all(NODE_KEYS <= set(n) for n in data["indirect"])
-        assert "Link24" in text and "more*" not in text  # the markdown is complete too
+        assert all(set(n) == NODE_KEYS | {"distance"} for n in data["indirect"])
+        assert "truncated" not in data
+        assert "Link24" in text and "not listed" not in text  # the markdown is complete too
+
+    def test_a_huge_impact_is_bounded_but_counted_exactly(self, graph: CodeGraph) -> None:
+        from codemind.mcp.tools import tool_impact_analysis
+
+        limited = tool_impact_analysis(graph, "DeptRepository", max_items=5)
+        assert limited.data["indirect_count"] == 26 and len(limited.data["indirect"]) == 5
+        assert [n["distance"] for n in limited.data["indirect"]] == [2, 2, 3, 4, 5]  # nearest first
+        assert limited.data["truncated"] is True and "--json" in limited.data["message"]
+        assert "21 more not listed" in limited
+        everything = tool_impact_analysis(graph, "DeptRepository", max_items=None)
+        assert len(everything.data["indirect"]) == 26 and "truncated" not in everything.data
 
     def test_impact_with_no_dependents(self, server) -> None:
         _, data = _call(server, "impact_analysis", {"component": "Link24"})
@@ -177,7 +190,7 @@ class TestShapes:
     def test_find_components_reports_the_total_before_the_cutoff(self, server) -> None:
         text, data = _call(server, "find_components", {"query": "service chain"})
         assert data["total_matches"] > len(data["results"]) == 20
-        assert {"score", "reason", "methods"} <= set(data["results"][0])
+        assert set(data["results"][0]) == NODE_KEYS | {"score", "reason", "method_count"}
         assert str(data["total_matches"]) in text
 
     def test_find_components_hands_over_unindexed_files(self, server, codemind_dir: Path) -> None:
@@ -206,15 +219,19 @@ class TestShapes:
         _, data = _call(server, "trace_request", {"path": "/api/depts"})
         assert data["backend"][0]["name"] == "DeptController"
         assert data["backend"][0]["route"] == "/api/depts"
-        assert data["backend"][0]["depends_on"] == ["com.a.b.c.dept.DeptService"]
+        assert [d["name"] for d in data["backend"][0]["depends_on"]] == ["DeptService"]
+        assert set(data["backend"][0]["depends_on"][0]) == NODE_KEYS
         assert data["frontend"][0]["name"] == "DeptApi"
-        assert data["cross_layer"] == [{"frontend": "DeptApi", "frontend_id": "web.DeptApi",
-                                        "backend": "DeptController",
-                                        "backend_id": "com.a.b.c.dept.DeptController"}]
+        assert [(c["frontend"]["name"], c["backend"]["name"]) for c in data["cross_layer"]] == [
+            ("DeptApi", "DeptController")]
+        assert set(data["cross_layer"][0]["backend"]) == NODE_KEYS
 
     def test_decisions_round_trip(self, server) -> None:
         _, recorded = _call(server, "record_decision", ARGUMENTS["record_decision"])
-        assert recorded["file"].endswith(".md") and len(recorded["components"]) == 2
+        assert recorded["file"].endswith(".md")
+        assert [(c["name"], c["new"]) for c in recorded["components"]] == [
+            ("DeptService", False), ("Brand", True)]
+        assert all(NODE_KEYS <= set(c) for c in recorded["components"])
         _, listed = _call(server, "get_decisions", {})
         assert listed["decisions"][0]["file"] == recorded["file"]
         assert "content" in listed["decisions"][0]
