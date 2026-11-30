@@ -1,7 +1,7 @@
 # Launchers must keep their line endings whatever the git settings of the machine cloning them.
 plugin/bin/codemind-mcp text eol=lf
 *.sh text eol=lf
-*.cmd text eol=crlf
-*.ps1 text eol=crlf
+*.cmd -text
+*.ps1 text eol=lf
 plugin/bin/checksums.txt text eol=lf
 Formula/*.rb text eol=lf
