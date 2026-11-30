@@ -27,6 +27,38 @@ from codemind.core.excludes import DEFAULT_EXCLUDES
 from codemind.core.graph import CodeGraph
 from codemind.graph import query as gq
 
+
+class ToolResult(str):
+    """What a tool returns: markdown for people, plus the same facts as JSON-ready data.
+
+    It is a ``str`` (the markdown), so callers that only want text need nothing new. ``data`` is
+    sent to MCP clients as structured content. Some clients show the model only the structured
+    content and drop the text (Claude Code does), so ``data`` must stand on its own: it carries
+    every fact, message and instruction the markdown has. ``data["ok"]`` is false when the tool
+    could not do what was asked; ``data["message"]`` then says why and what to do next.
+    """
+
+    data: dict
+
+    def __new__(cls, text: str, data: dict) -> ToolResult:
+        obj = super().__new__(cls, text)
+        obj.data = data
+        return obj
+
+
+def _ok(text: str, **data: object) -> ToolResult:
+    return ToolResult(text, {"ok": True, **data})
+
+
+def _failed(error: str, text: str, **data: object) -> ToolResult:
+    """A tool could not do what was asked. *text* is markdown; the plain form goes in the data."""
+    return ToolResult(text, {"ok": False, "error": error, "message": _plain(text), **data})
+
+
+def _plain(markdown: str) -> str:
+    return _re.sub(r"[*`]", "", markdown).strip()
+
+
 # Source file extensions that may contain unindexed components
 _SOURCE_EXTS: frozenset[str] = frozenset({
     ".dart", ".kt", ".kts", ".swift", ".go", ".rb", ".rs",
@@ -87,7 +119,7 @@ def _find_unindexed_files(
     return found
 
 
-def tool_get_connections(graph: CodeGraph, component: str) -> str:
+def tool_get_connections(graph: CodeGraph, component: str) -> ToolResult:
     """Return all direct connections of *component*.
 
     Args:
@@ -99,15 +131,17 @@ def tool_get_connections(graph: CodeGraph, component: str) -> str:
     """
     result = gq.get_connections(graph, component)
     if result is None:
-        return (
+        return _failed(
+            "not_found",
             f"Component `{component}` not found in the graph.\n\n"
             "Run `codemind scan` to (re-)build the knowledge graph, "
-            "or use `find_components` to search for the component."
+            "or use `find_components` to search for the component.",
+            query=component,
         )
-    return gq.format_connections(result)
+    return _ok(gq.format_connections(result), **gq.connections_to_dict(result))
 
 
-def tool_impact_analysis(graph: CodeGraph, component: str) -> str:
+def tool_impact_analysis(graph: CodeGraph, component: str) -> ToolResult:
     """Return the full impact of changing *component*.
 
     Args:
@@ -119,19 +153,24 @@ def tool_impact_analysis(graph: CodeGraph, component: str) -> str:
     """
     result = gq.impact_of(graph, component)
     if result is None:
-        return (
+        return _failed(
+            "not_found",
             f"Component `{component}` not found in the graph.\n\n"
-            "Run `codemind scan` first."
+            "Run `codemind scan` first, or use `find_components` to search for the component.",
+            query=component,
         )
+    data = gq.impact_to_dict(result)
     if not result.direct and not result.indirect:
-        return (
+        note = "No known dependents in this project. It is safe to change without cascading effects."
+        return _ok(
             f"**`{result.node.name}`** has no known dependents in this project.\n\n"
-            f"It is safe to change without cascading effects."
+            f"It is safe to change without cascading effects.",
+            **data, message=note,
         )
-    return gq.format_impact(result)
+    return _ok(gq.format_impact(result), **data)
 
 
-def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> str:
+def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> ToolResult:
     """Search for components matching *query* across names, packages, and methods.
 
     When no match is found in the graph, automatically searches the project
@@ -148,9 +187,16 @@ def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> st
     Returns:
         Markdown list of matching components, or file content ready for indexing.
     """
-    results = gq.find_components(graph, query)
+    ranked = gq.rank_components(graph, query)
+    results = ranked[:20]
     if results:
-        return gq.format_found(results)
+        return _ok(
+            gq.format_found(results, total=len(ranked)),
+            query=query,
+            total_matches=len(ranked),
+            results=[gq.found_to_dict(fc) for fc in results],
+            unindexed_files=[],
+        )
 
     # ── Filesystem fallback ────────────────────────────────────────────────────
     # Even if the graph is empty, search the project for matching source files
@@ -160,15 +206,23 @@ def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> st
 
     if not unindexed:
         if not graph.nodes:
-            return (
+            return _failed(
+                "empty_graph",
                 "The knowledge graph is empty. "
-                "Run `codemind scan` to build it first."
+                "Run `codemind scan` to build it first.",
+                query=query, total_matches=0, results=[], unindexed_files=[],
             )
-        return (
+        return _ok(
             f"*No components matching `{query}` found in the graph.*\n\n"
             "If the component is in a file not yet parsed (e.g. Dart, Kotlin, Swift), "
             "use `index_file(path)` to read the file, then call `add_component` "
-            "for each component you find."
+            "for each component you find.",
+            query=query, total_matches=0, results=[], unindexed_files=[],
+            message=(
+                f"No components matching {query!r} found in the graph. If the component is in "
+                "a file not yet parsed (e.g. Dart, Kotlin, Swift), use index_file(path) to read "
+                "the file, then call add_component for each component you find."
+            ),
         )
 
     # Read each unindexed file and return with mandatory indexing instruction
@@ -183,10 +237,16 @@ def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> st
         "Then use `get_connections` to answer the original question.**\n",
     ]
 
+    files: list[dict] = []
     for fp in unindexed:
         read_result = enricher.read_file_for_indexing(fp, project_root)
         if read_result.error:
             continue
+        files.append({
+            "file": read_result.rel_path,
+            "language": read_result.language,
+            "content": read_result.content,
+        })
         parts.append(
             f"\n---\n"
             f"### `{read_result.rel_path}` ({read_result.language})\n\n"
@@ -196,10 +256,19 @@ def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> st
             f"`language=\"{read_result.language}\"`"
         )
 
-    return "\n".join(parts)
+    return _ok(
+        "\n".join(parts),
+        query=query, total_matches=0, results=[], unindexed_files=files,
+        message=(
+            f"{query!r} is not in the graph, but {len(files)} unindexed file(s) on disk match. "
+            "Before answering the user, call add_component for every class, service, widget, "
+            "provider, or repository in unindexed_files (use each entry's file and language). "
+            "Then use get_connections to answer the original question."
+        ),
+    )
 
 
-def tool_find_for_task(graph: CodeGraph, description: str) -> str:
+def tool_find_for_task(graph: CodeGraph, description: str) -> ToolResult:
     """Analyse a task and return relevant components + detected gaps.
 
     Use this when you're about to implement a feature and want to know:
@@ -215,12 +284,14 @@ def tool_find_for_task(graph: CodeGraph, description: str) -> str:
         Markdown with relevant components and gap analysis.
     """
     if not graph.nodes:
-        return (
+        return _failed(
+            "empty_graph",
             "The knowledge graph is empty. "
-            "Run `codemind scan` to build it first."
+            "Run `codemind scan` to build it first.",
+            description=description,
         )
     result = gq.find_for_task(graph, description)
-    return gq.format_task_result(result)
+    return _ok(gq.format_task_result(result), description=description, **gq.task_to_dict(result))
 
 
 def tool_record_decision(
@@ -230,7 +301,7 @@ def tool_record_decision(
     components: list[str],
     reason: str,
     pattern_notes: str = "",
-) -> str:
+) -> ToolResult:
     """Write a decision record, enriching component names from the live graph.
 
     Args:
@@ -255,14 +326,15 @@ def tool_record_decision(
             enriched.append(f"{name} (new)")
 
     path = record_decision(codemind_dir, summary, enriched, reason, pattern_notes)
-    return (
+    return _ok(
         f"Decision recorded: `{path.name}`\n\n"
         f"{len(enriched)} component(s) captured. "
-        f"Future sessions will see this via `get_decisions`."
+        f"Future sessions will see this via `get_decisions`.",
+        file=path.name, summary=summary, components=enriched,
     )
 
 
-def tool_get_decisions(codemind_dir: Path, limit: int = 5) -> str:
+def tool_get_decisions(codemind_dir: Path, limit: int = 5) -> ToolResult:
     """Return recent decision records as markdown.
 
     Args:
@@ -276,14 +348,21 @@ def tool_get_decisions(codemind_dir: Path, limit: int = 5) -> str:
 
     records = get_decisions(codemind_dir, limit)
     if not records:
-        return "No decisions recorded yet. Use `record_decision` at the end of each task."
+        return _ok(
+            "No decisions recorded yet. Use `record_decision` at the end of each task.",
+            decisions=[],
+            message="No decisions recorded yet. Use record_decision at the end of each task.",
+        )
     parts = [f"## {len(records)} recent decision(s)\n"]
     for r in records:
         parts.append(f"### {r['file']}\n{r['content']}\n---\n")
-    return "\n".join(parts)
+    return _ok(
+        "\n".join(parts),
+        decisions=[{"file": r["file"], "content": r["content"]} for r in records],
+    )
 
 
-def tool_trace_request(graph: CodeGraph, path: str) -> str:
+def tool_trace_request(graph: CodeGraph, path: str) -> ToolResult:
     """Trace an HTTP request path from frontend to backend.
 
     Given an API path (e.g. ``/api/offers``), finds:
@@ -302,7 +381,9 @@ def tool_trace_request(graph: CodeGraph, path: str) -> str:
     from codemind.router.route_extractor import _normalise
 
     if not graph.nodes:
-        return "The knowledge graph is empty. Run `codemind scan` first."
+        return _failed(
+            "empty_graph", "The knowledge graph is empty. Run `codemind scan` first.", path=path
+        )
 
     # Normalise user input: structural variables AND literal ID-like segments
     # e.g. /api/offers/123  →  /api/offers/{*}
@@ -334,13 +415,17 @@ def tool_trace_request(graph: CodeGraph, path: str) -> str:
                 break
 
     if not backend_matches and not frontend_matches:
-        return (
+        return _failed(
+            "not_found",
             f"No components found for path `{path}`.\n\n"
             "Ensure `codemind scan` has been run on a fullstack project. "
-            "The graph needs both frontend and backend source files."
+            "The graph needs both frontend and backend source files.",
+            path=path, matched_path=query_path, backend=[], frontend=[], cross_layer=[],
         )
 
     lines = [f"## Request trace: `{path}`\n"]
+    backend_data: list[dict] = []
+    frontend_data: list[dict] = []
 
     if backend_matches:
         lines.append("### Backend (handles request)")
@@ -350,9 +435,12 @@ def tool_trace_request(graph: CodeGraph, path: str) -> str:
                 lines.append(f"- **`{node.name}`** ({node.type}) — route: `{route}`")
                 lines.append(f"  - file: `{node.file}`")
                 # Show what the controller injects
-                deps = [e.target for e in graph.edges_from(nid) if e.kind in ("injects", "calls")]
+                deps = list(dict.fromkeys(
+                    e.target for e in graph.edges_from(nid) if e.kind in ("injects", "calls")
+                ))
                 if deps:
-                    lines.append(f"  - depends on: {', '.join(f'`{d}`' for d in deps[:5])}")
+                    lines.append(f"  - depends on: {', '.join(f'`{d}`' for d in deps)}")
+                backend_data.append({**gq.node_ref(node), "route": route, "depends_on": deps})
         lines.append("")
 
     if frontend_matches:
@@ -361,6 +449,7 @@ def tool_trace_request(graph: CodeGraph, path: str) -> str:
             node = graph.nodes.get(nid)
             if node:
                 lines.append(f"- **`{node.name}`** ({node.type}) — file: `{node.file}`")
+                frontend_data.append(gq.node_ref(node))
         lines.append("")
 
     # EDGE_CROSS_LAYER edges between matched nodes
@@ -369,6 +458,7 @@ def tool_trace_request(graph: CodeGraph, path: str) -> str:
         if edge.kind == "cross_layer":
             if edge.source in set(frontend_matches) and edge.target in {b[0] for b in backend_matches}:
                 cross_pairs.add((edge.source, edge.target))
+    cross_data: list[dict] = []
     if cross_pairs:
         lines.append("### Cross-layer connections")
         for src, tgt in sorted(cross_pairs):
@@ -377,8 +467,13 @@ def tool_trace_request(graph: CodeGraph, path: str) -> str:
             s = src_node.name if src_node else src
             t = tgt_node.name if tgt_node else tgt
             lines.append(f"- `{s}` (frontend) → `{t}` (backend)")
+            cross_data.append({"frontend": s, "frontend_id": src, "backend": t, "backend_id": tgt})
 
-    return "\n".join(lines)
+    return _ok(
+        "\n".join(lines),
+        path=path, matched_path=query_path,
+        backend=backend_data, frontend=frontend_data, cross_layer=cross_data,
+    )
 
 
 def tool_enrich_node(
@@ -386,7 +481,7 @@ def tool_enrich_node(
     codemind_dir: Path,
     component: str,
     notes: str,
-) -> str:
+) -> ToolResult:
     """Store AI-discovered notes on a graph node and persist to graph.json.
 
     Use this when you discover something structural about a component that
@@ -404,9 +499,11 @@ def tool_enrich_node(
     """
     node = graph.resolve(component)
     if node is None:
-        return (
+        return _failed(
+            "not_found",
             f"Component `{component}` not found in the graph.\n\n"
-            "Use `find_components` to search, then retry with the exact name."
+            "Use `find_components` to search, then retry with the exact name.",
+            query=component,
         )
     if node.metadata is None:
         node.metadata = {}
@@ -415,13 +512,14 @@ def tool_enrich_node(
     from codemind.graph.store import GraphStore
     GraphStore().save(graph, codemind_dir)
 
-    return (
+    return _ok(
         f"✓ Notes saved for **`{node.name}`** (`{node.type}` — `{node.package}`).\n\n"
-        "Available in future sessions via `get_connections`."
+        "Available in future sessions via `get_connections`.",
+        component=gq.node_detail(node),
     )
 
 
-def tool_index_file(graph: CodeGraph, codemind_dir: Path, path: str) -> str:
+def tool_index_file(graph: CodeGraph, codemind_dir: Path, path: str) -> ToolResult:
     """Read a source file and return its content for you to analyse and index.
 
     Call this when ``find_components`` returns no results for a file written
@@ -453,15 +551,15 @@ def tool_index_file(graph: CodeGraph, codemind_dir: Path, path: str) -> str:
         file_path = project_root / path
 
     if not file_path.exists():
-        return f"File not found: `{path}`\n\nCheck the path and retry."
+        return _failed("file_not_found", f"File not found: `{path}`\n\nCheck the path and retry.", path=path)
 
     enricher = AIEnricher()
     result = enricher.read_file_for_indexing(file_path, project_root)
 
     if result.error:
-        return f"Error reading `{Path(path).name}`: {result.error}"
+        return _failed("read_error", f"Error reading `{Path(path).name}`: {result.error}", path=path)
 
-    return (
+    return _ok(
         f"## File: `{result.rel_path}` ({result.language})\n\n"
         f"```{result.language}\n{result.content}\n```\n\n"
         "---\n"
@@ -473,7 +571,16 @@ def tool_index_file(graph: CodeGraph, codemind_dir: Path, path: str) -> str:
         "- `type`: one of `service`, `controller`, `repository`, `entity`, "
         "`component`, `widget`, `provider`, `class`\n"
         "- `methods`: list of public method names\n"
-        "- `description`: one-line summary of what this component does"
+        "- `description`: one-line summary of what this component does",
+        file=result.rel_path,
+        language=result.language,
+        content=result.content,
+        message=(
+            "Analyse content and call add_component once for each class, service, provider, "
+            "widget, or repository you find. For each one pass this file and language, a type "
+            "(service, controller, repository, entity, component, widget, provider or class), "
+            "methods (public method names) and a one-line description."
+        ),
     )
 
 
@@ -486,7 +593,7 @@ def tool_add_component(
     language: str,
     description: str = "",
     methods: list[str] | None = None,
-) -> str:
+) -> ToolResult:
     """Add a single component to the knowledge graph and persist it.
 
     Call this after analysing a file with ``index_file``. One call per
@@ -510,9 +617,9 @@ def tool_add_component(
     from codemind.ai.enricher import add_component_to_graph
 
     if not name.strip():
-        return "Error: `name` must not be empty."
+        return _failed("invalid_input", "Error: `name` must not be empty.")
     if not file.strip():
-        return "Error: `file` must not be empty."
+        return _failed("invalid_input", "Error: `file` must not be empty.")
 
     node = add_component_to_graph(
         graph, codemind_dir,
@@ -525,16 +632,17 @@ def tool_add_component(
     )
 
     method_summary = f", {len(node.methods)} method(s)" if node.methods else ""
-    return (
+    return _ok(
         f"✓ Added **`{node.name}`** ({node.type}{method_summary}) "
         f"to graph.\n"
         f"  - ID: `{node.id}`\n"
         f"  - File: `{node.file}`\n\n"
-        "Use `get_connections` to explore its relationships."
+        "Use `get_connections` to explore its relationships.",
+        component=gq.node_detail(node),
     )
 
 
-def tool_get_pattern(graph: CodeGraph) -> str:
+def tool_get_pattern(graph: CodeGraph) -> ToolResult:
     """Return the most complete existing domain as a copy-me module template.
 
     Use this when creating a new module to follow the project's established
@@ -548,9 +656,10 @@ def tool_get_pattern(graph: CodeGraph) -> str:
     """
     pattern = gq.get_domain_pattern(graph)
     if pattern is None:
-        return (
+        return _failed(
+            "no_pattern",
             "No complete domain pattern found yet. "
             "The graph may not have enough classes, "
-            "or `codemind scan` has not been run."
+            "or `codemind scan` has not been run.",
         )
-    return gq.format_pattern(pattern)
+    return _ok(gq.format_pattern(pattern), **gq.pattern_to_dict(pattern))

@@ -5,8 +5,25 @@ All notable changes to CodeMind are documented here.
 ## Unreleased
 
 ### Added
+- **Structured output from every MCP tool.** Each result now also arrives as JSON
+  (`structuredContent`) with documented fields, an `ok` flag, and an error code and message when
+  something is not found. See "Structured output" in the README.
+- **`--json` on `codemind impact` and `codemind query`** prints the same JSON for scripts and CI.
+- **`get_connections` shows cross-layer links**: the backend controllers a frontend service calls,
+  and the frontend callers of a controller. The README said so already; the tool did not.
+- **Impact results give the distance** of every dependent.
 - **Homebrew** (macOS and Linux): `brew install onixsolutions/tap/codemind`. Installs the
   standalone program.
+
+### Changed
+- **Nothing is cut off any more.** `impact_analysis` listed only the first 10 indirect dependents,
+  `get_connections` the first 10 methods, `find_for_task` 8 of its 15 matches, `get_pattern` 5 extra
+  classes and `trace_request` 5 dependencies. All are complete now, in the markdown and the JSON.
+  `find_components` and `find_for_task` still return their best 20 and 15 matches, and now say how
+  many matched in total.
+- Clients that prefer structured content (Claude Code does) now show the model the JSON form of
+  each result where they showed the markdown before.
+- Requires `mcp` 1.22 or newer (older 1.x releases no longer import with current `pydantic`).
 
 ## 0.4.1 — 2026-11-30
 

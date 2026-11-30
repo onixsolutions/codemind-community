@@ -899,6 +899,7 @@ def query(
     impact: str | None = typer.Option(None, "--impact", "-i",
                                           help="Show impact analysis for a specific component"),
     pattern: bool = typer.Option(False, "--pattern", help="Show the best existing module pattern"),
+    as_json: bool = typer.Option(False, "--json", help="Print the result as JSON (for scripts and CI)"),
 ) -> None:
     """Query the knowledge graph for components relevant to your task.
 
@@ -911,6 +912,8 @@ def query(
       codemind query "" --impact ThresholdEvaluator
 
       codemind query "" --pattern
+
+      codemind query "" --impact ThresholdEvaluator --json
     """
     from rich.markdown import Markdown
 
@@ -926,10 +929,26 @@ def query(
     graph = GraphStore().load(project.codemind_dir)
 
     if graph is None:
+        if as_json:
+            _print_json({"ok": False, "error": "no_graph",
+                         "message": "No graph.json found. Run codemind scan first."})
+            raise typer.Exit(1)
         console.print(
             "[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first."
         )
         raise typer.Exit(1)
+
+    if as_json:
+        if component:
+            result = tool_get_connections(graph, component)
+        elif impact:
+            result = tool_impact_analysis(graph, impact)
+        elif pattern:
+            result = tool_get_pattern(graph)
+        else:
+            result = tool_find_for_task(graph, description)
+        _print_json(result.data)
+        raise typer.Exit(0 if result.data.get("ok") else 1)
 
     _warn_if_stale(project)
     console.print()
@@ -954,6 +973,14 @@ def query(
 
     console.print(Markdown(result))
     console.print()
+
+
+def _print_json(data: dict) -> None:
+    """Write *data* to stdout as JSON and nothing else, so scripts can parse it."""
+    import json
+    import sys
+
+    sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 # ══════════════════════════════════════
@@ -1475,6 +1502,7 @@ def impact(
     component: str = typer.Argument(..., help="Component name (simple or fully-qualified)"),
     path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     ai: bool = typer.Option(False, "--ai", help="Add AI risk assessment (requires API key)"),
+    as_json: bool = typer.Option(False, "--json", help="Print the structural result as JSON"),
 ) -> None:
     """Impact analysis — what breaks if a component changes.
 
@@ -1487,12 +1515,24 @@ def impact(
 
       codemind impact ThresholdEvaluator
       codemind impact ThresholdEvaluator --ai
+      codemind impact ThresholdEvaluator --json
     """
     from codemind.graph import query as gq
     from codemind.graph.store import GraphStore
 
     project = _get_project(path)
     graph = GraphStore().load(project.codemind_dir)
+
+    if as_json:
+        from codemind.mcp.tools import tool_impact_analysis
+
+        if graph is None:
+            _print_json({"ok": False, "error": "no_graph",
+                         "message": "No graph found. Run codemind scan first."})
+            raise typer.Exit(1)
+        data = tool_impact_analysis(graph, component).data
+        _print_json(data)
+        raise typer.Exit(0 if data.get("ok") else 1)
 
     if graph is None:
         console.print(

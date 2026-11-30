@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from codemind.core.graph import (
     EDGE_CALLS,
+    EDGE_CROSS_LAYER,
     EDGE_EXTENDS,
     EDGE_IMPLEMENTS,
     EDGE_INJECTS,
@@ -44,6 +45,8 @@ class ConnectionResult:
     implements: list[GraphNode]          = field(default_factory=list)
     injected_by: list[GraphNode]         = field(default_factory=list)  # who injects it
     called_by: list[GraphNode]           = field(default_factory=list)  # who calls it
+    calls_backend: list[GraphNode]       = field(default_factory=list)  # cross-layer: endpoints it calls
+    called_by_frontend: list[GraphNode]  = field(default_factory=list)  # cross-layer: frontend callers
 
 
 @dataclass
@@ -52,6 +55,7 @@ class ImpactResult:
     node: GraphNode
     direct: list[GraphNode]   = field(default_factory=list)   # distance 1
     indirect: list[GraphNode] = field(default_factory=list)   # distance 2+
+    distances: dict[str, int] = field(default_factory=dict)   # node id -> distance
 
 
 @dataclass
@@ -68,6 +72,7 @@ class TaskResult:
     relevant: list[FoundComponent]   = field(default_factory=list)
     gaps: list[str]                  = field(default_factory=list)
     suggested_insertions: list[str]  = field(default_factory=list)
+    total_matches: int               = 0   # components that matched before the ranking cutoff
 
 
 @dataclass
@@ -113,6 +118,8 @@ def get_connections(graph: CodeGraph, name: str) -> ConnectionResult | None:
             result.extends = target
         elif edge.kind == EDGE_IMPLEMENTS:
             result.implements.append(target)
+        elif edge.kind == EDGE_CROSS_LAYER:
+            result.calls_backend.append(target)
 
     # Incoming edges (who depends on this component)
     for edge in graph.edges_to(node.id):
@@ -123,6 +130,8 @@ def get_connections(graph: CodeGraph, name: str) -> ConnectionResult | None:
             result.injected_by.append(src)
         elif edge.kind == EDGE_CALLS:
             result.called_by.append(src)
+        elif edge.kind == EDGE_CROSS_LAYER:
+            result.called_by_frontend.append(src)
 
     return result
 
@@ -156,6 +165,7 @@ def impact_of(graph: CodeGraph, name: str) -> ImpactResult | None:
             if not src or src.id in visited:
                 continue
             visited.add(src.id)
+            result.distances[src.id] = depth + 1
             if depth == 0:
                 result.direct.append(src)
             else:
@@ -183,6 +193,11 @@ def find_components(graph: CodeGraph, query: str, limit: int = 20) -> list[Found
     Returns:
         Matched components sorted by score (highest first).
     """
+    return rank_components(graph, query)[:limit]
+
+
+def rank_components(graph: CodeGraph, query: str) -> list[FoundComponent]:
+    """Every component that matches *query*, best first, with no cutoff."""
     words = _keywords(query)
     if not words:
         return []
@@ -198,7 +213,7 @@ def find_components(graph: CodeGraph, query: str, limit: int = 20) -> list[Found
             ))
 
     scored.sort(key=lambda x: -x.score)
-    return scored[:limit]
+    return scored
 
 
 def find_for_task(graph: CodeGraph, description: str) -> TaskResult:
@@ -220,15 +235,16 @@ def find_for_task(graph: CodeGraph, description: str) -> TaskResult:
     result = TaskResult()
 
     # Find relevant components
-    matches = find_components(graph, description, limit=15)
+    ranked = rank_components(graph, description)
+    matches = ranked[:15]
     result.relevant = matches
+    result.total_matches = len(ranked)
 
     if not matches:
         return result
 
     # Gap analysis: look for disconnected services relevant to the task
     top_nodes = {fc.node.id for fc in matches[:5]}
-    _keywords(description)
 
     for fc in matches[:5]:
         conns = get_connections(graph, fc.node.id)
@@ -355,7 +371,7 @@ def format_connections(result: ConnectionResult) -> str:
         lines.append(f"\n> **AI notes:** {ai_notes}")
 
     if result.node.methods:
-        lines.append(f"**Methods:** {', '.join(f'`{m}`' for m in result.node.methods[:10])}")
+        lines.append(f"**Methods:** {', '.join(f'`{m}`' for m in result.node.methods)}")
 
     if result.injects:
         lines.append("\n### Injects (dependencies)")
@@ -385,6 +401,16 @@ def format_connections(result: ConnectionResult) -> str:
         for n in result.called_by:
             lines.append(f"- `{n.name}` ({n.type})")
 
+    if result.calls_backend:
+        lines.append("\n### Calls backend endpoints in (cross-layer)")
+        for n in result.calls_backend:
+            lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`")
+
+    if result.called_by_frontend:
+        lines.append("\n### Called by frontend (cross-layer)")
+        for n in result.called_by_frontend:
+            lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`")
+
     return "\n".join(lines)
 
 
@@ -401,18 +427,21 @@ def format_impact(result: ImpactResult) -> str:
             lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`")
     if result.indirect:
         lines.append("\n### Indirect dependents (distance 2+)")
-        for n in result.indirect[:10]:
-            lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`")
-        if len(result.indirect) > 10:
-            lines.append(f"  *…and {len(result.indirect) - 10} more*")
+        for n in result.indirect:
+            distance = result.distances.get(n.id)
+            hops = f" — distance {distance}" if distance else ""
+            lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`{hops}")
     return "\n".join(lines)
 
 
-def format_found(results: list[FoundComponent]) -> str:
-    """Render a list of FoundComponent results."""
+def format_found(results: list[FoundComponent], total: int | None = None) -> str:
+    """Render a list of FoundComponent results; *total* is the count before the ranking cutoff."""
     if not results:
         return "*No matching components found.*"
-    lines = [f"Found **{len(results)}** component(s):\n"]
+    if total is not None and total > len(results):
+        lines = [f"Found **{total}** component(s); showing the best {len(results)}:\n"]
+    else:
+        lines = [f"Found **{len(results)}** component(s):\n"]
     for fc in results:
         lines.append(
             f"- **`{fc.node.name}`** ({fc.node.type}) — `{fc.node.package}`  "
@@ -426,13 +455,18 @@ def format_task_result(result: TaskResult) -> str:
     lines: list[str] = []
     if result.relevant:
         lines.append("## Relevant components\n")
-        for fc in result.relevant[:8]:
+        if result.total_matches > len(result.relevant):
+            lines.append(
+                f"*{result.total_matches} components matched; showing the best "
+                f"{len(result.relevant)}.*\n"
+            )
+        for fc in result.relevant:
             lines.append(
                 f"- **`{fc.node.name}`** ({fc.node.type}) — `{fc.node.package}`"
             )
             if fc.node.methods:
                 lines.append(
-                    f"  Methods: {', '.join(f'`{m}`' for m in fc.node.methods[:5])}"
+                    f"  Methods: {', '.join(f'`{m}`' for m in fc.node.methods)}"
                 )
     if result.gaps:
         lines.append("\n## Gaps detected\n")
@@ -461,9 +495,90 @@ def format_pattern(pattern: DomainPattern) -> str:
             lines.append(f"- **{label}:** `{node.name}` → `{node.package}`")
     if pattern.extras:
         lines.append("\n*Additional classes in this domain:*")
-        for n in pattern.extras[:5]:
+        for n in pattern.extras:
             lines.append(f"- `{n.name}` ({n.type})")
     return "\n".join(lines)
+
+
+# ── JSON serializers (MCP structured output, `--json` on the CLI) ──────────────
+#
+# These shapes are a public contract: tools and scripts read them. Add fields freely;
+# do not rename or remove one without a major version.
+
+
+def node_ref(node: GraphNode) -> dict:
+    """The short form of a component, used wherever one is listed."""
+    return {
+        "id": node.id,
+        "name": node.name,
+        "type": node.type,
+        "language": node.language,
+        "package": node.package,
+        "file": node.file,
+    }
+
+
+def node_detail(node: GraphNode) -> dict:
+    """The full form of a component, used for the subject of a query."""
+    meta = node.metadata or {}
+    data = node_ref(node)
+    data["methods"] = list(node.methods)
+    data["annotations"] = list(node.annotations)
+    for key in ("ai_notes", "description", "routes", "api_calls"):
+        if meta.get(key):
+            data[key] = meta[key]
+    return data
+
+
+def connections_to_dict(result: ConnectionResult) -> dict:
+    return {
+        "component": node_detail(result.node),
+        "injects": [node_ref(n) for n in result.injects],
+        "calls": [{**node_ref(n), "method": method} for n, method in result.calls],
+        "extends": node_ref(result.extends) if result.extends else None,
+        "implements": [node_ref(n) for n in result.implements],
+        "injected_by": [node_ref(n) for n in result.injected_by],
+        "called_by": [node_ref(n) for n in result.called_by],
+        "calls_backend": [node_ref(n) for n in result.calls_backend],
+        "called_by_frontend": [node_ref(n) for n in result.called_by_frontend],
+    }
+
+
+def impact_to_dict(result: ImpactResult) -> dict:
+    def with_distance(node: GraphNode) -> dict:
+        return {**node_ref(node), "distance": result.distances.get(node.id, 1)}
+
+    return {
+        "component": node_ref(result.node),
+        "direct_count": len(result.direct),
+        "indirect_count": len(result.indirect),
+        "direct": [with_distance(n) for n in result.direct],
+        "indirect": [with_distance(n) for n in result.indirect],
+    }
+
+
+def found_to_dict(fc: FoundComponent) -> dict:
+    return {**node_ref(fc.node), "methods": list(fc.node.methods), "score": fc.score, "reason": fc.reason}
+
+
+def task_to_dict(result: TaskResult) -> dict:
+    return {
+        "total_matches": result.total_matches,
+        "relevant": [found_to_dict(fc) for fc in result.relevant],
+        "gaps": list(result.gaps),
+        "suggested_insertions": list(result.suggested_insertions),
+    }
+
+
+def pattern_to_dict(pattern: DomainPattern) -> dict:
+    return {
+        "domain": pattern.domain,
+        "service": node_ref(pattern.service) if pattern.service else None,
+        "controller": node_ref(pattern.controller) if pattern.controller else None,
+        "entity": node_ref(pattern.entity) if pattern.entity else None,
+        "repository": node_ref(pattern.repository) if pattern.repository else None,
+        "extras": [node_ref(n) for n in pattern.extras],
+    }
 
 
 # ── Internal helpers ───────────────────────────────────────────────────────────

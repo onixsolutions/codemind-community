@@ -125,6 +125,40 @@ Once connected, Claude Code (or any MCP-compatible tool) can use:
 | `index_file(path)` | Read any source file (Dart, Kotlin, Swift, Go…) and return it with extraction instructions. |
 | `add_component(name, type, file, language, …)` | Persist a component extracted from `index_file` to the graph permanently. |
 
+### Structured output
+
+Every tool returns its answer twice: as markdown, and as JSON in the MCP result's
+`structuredContent`. Both are complete; nothing is cut off. Clients differ in which one they
+show the model (Claude Code shows the JSON), so each stands on its own.
+
+Every JSON result has `tool` and `ok`. When `ok` is `false` there is an `error` code
+(`not_found`, `empty_graph`, `file_not_found`, `invalid_input`, `no_pattern`, `unknown_tool`,
+`internal_error`) and a `message` saying what to do next. While a project is being indexed for
+the first time, results also carry `indexing: {status, message}`.
+
+A component is `{id, name, type, language, package, file}` wherever one is listed.
+
+| Tool | Fields |
+|------|--------|
+| `get_connections` | `component` (with `methods`, `annotations`, and `ai_notes`/`routes`/`api_calls` when present), `injects`, `calls` (each with `method`), `extends`, `implements`, `injected_by`, `called_by`, `calls_backend`, `called_by_frontend` |
+| `impact_analysis` | `component`, `direct_count`, `indirect_count`, `direct`, `indirect` (each with `distance`) |
+| `find_components` | `query`, `total_matches`, `results` (best 20, each with `methods`, `score`, `reason`), `unindexed_files` (each `{file, language, content}`) |
+| `find_for_task` | `description`, `total_matches`, `relevant` (best 15), `gaps`, `suggested_insertions` |
+| `get_pattern` | `domain`, `service`, `controller`, `entity`, `repository`, `extras` |
+| `trace_request` | `path`, `matched_path`, `backend` (each with `route`, `depends_on`), `frontend`, `cross_layer` (each `{frontend, frontend_id, backend, backend_id}`) |
+| `record_decision` | `file`, `summary`, `components` |
+| `get_decisions` | `decisions` (each `{file, content}`) |
+| `enrich_node`, `add_component` | `component` |
+| `index_file` | `file`, `language`, `content`, `message` (what to do with it) |
+
+Fields may be added in later versions; existing ones are not renamed or removed without a major
+version. The same JSON is available from the command line for scripts and CI:
+
+```bash
+codemind impact ThresholdEvaluator --json
+codemind query "" --connections KpiCalculationService --json
+```
+
 ### Example session (Claude Code with CodeMind connected)
 
 ```

@@ -90,6 +90,14 @@ class Client:
         reply = self.request("tools/call", {"name": name, "arguments": arguments})
         return reply["result"]["content"][0]["text"]
 
+    def tool_data(self, name: str, **arguments: str) -> dict:
+        """The structured form of a tool result (what clients such as Claude Code show the model)."""
+        reply = self.request("tools/call", {"name": name, "arguments": arguments})
+        data = reply["result"].get("structuredContent")
+        if not isinstance(data, dict) or data.get("tool") != name:
+            raise SystemExit(f"FAIL: {name} returned no structured content: {reply['result']}")
+        return data
+
     def wait_for(self, needle: str, name: str, timeout: float = 60, **arguments: str) -> str:
         deadline = time.time() + timeout
         text = ""
@@ -172,6 +180,13 @@ def run() -> None:
         assert len(tools) == 11, f"expected 11 tools, got {len(tools)}"
 
         trace = client.wait_for("OfferController", "trace_request", path="/api/offers")
+        data = client.tool_data("trace_request", path="/api/offers")
+        if not (data["ok"] and data["backend"] and data["frontend"] and data["cross_layer"]):
+            raise SystemExit(f"FAIL: structured trace is incomplete: {data}")
+        impact = client.tool_data("impact_analysis", component="OfferController")
+        if not impact["ok"] or "direct" not in impact:
+            raise SystemExit(f"FAIL: structured impact is incomplete: {impact}")
+        say("structured output (trace, impact): ok")
         assert "OffersService" in trace, f"FAIL: no cross-layer link in:\n{trace}"
         say("java + typescript + cross-layer: ok")
         client.wait_for("Ledger", "get_connections", component="Billing")

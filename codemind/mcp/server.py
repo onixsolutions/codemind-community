@@ -39,6 +39,7 @@ from mcp.types import TextContent, Tool
 from codemind.core.graph import CodeGraph
 from codemind.graph.store import GraphStore
 from codemind.mcp.tools import (
+    ToolResult,
     tool_add_component,
     tool_enrich_node,
     tool_find_components,
@@ -349,6 +350,21 @@ class IndexingState:
     active: bool = False
     error: str = ""
 
+    def state(self) -> dict[str, Any] | None:
+        """The same warning as :meth:`note`, for structured tool output. None when all is well."""
+        if self.active:
+            return {
+                "status": "indexing",
+                "message": (
+                    "CodeMind is indexing this project for the first time. The graph is not "
+                    "complete yet, so this result may be empty or partial. Call the tool again "
+                    "in a few seconds."
+                ),
+            }
+        if self.error:
+            return {"status": "failed", "message": f"CodeMind could not index this project: {self.error}"}
+        return None
+
     def note(self) -> str:
         """Text to put in front of a tool result while the graph is incomplete."""
         if self.active:
@@ -381,7 +397,11 @@ def create_server(
         return _TOOLS
 
     @server.call_tool()
-    async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
+    async def call_tool(
+        name: str, arguments: dict[str, Any]
+    ) -> tuple[list[TextContent], dict[str, Any]]:
+        """Run a tool. Returns its markdown and the same result as structured content."""
+        text: str
         try:
             if name == "get_connections":
                 text = tool_get_connections(graph, arguments.get("component", ""))
@@ -427,14 +447,25 @@ def create_server(
                     methods=arguments.get("methods", []),
                 )
             else:
-                text = f"Unknown tool: `{name}`"
+                text = ToolResult(
+                    f"Unknown tool: `{name}`",
+                    {"ok": False, "error": "unknown_tool", "message": f"Unknown tool: {name}"},
+                )
         except Exception as exc:
             logger.exception("Tool %s failed: %s", name, exc)
-            text = f"Tool `{name}` encountered an error: {exc}"
+            text = ToolResult(
+                f"Tool `{name}` encountered an error: {exc}",
+                {"ok": False, "error": "internal_error",
+                 "message": f"Tool {name} encountered an error: {exc}"},
+            )
 
+        data: dict[str, Any] = {"tool": name, **getattr(text, "data", {"ok": True})}
         if indexing is not None:
+            state = indexing.state()
+            if state:
+                data["indexing"] = state
             text = indexing.note() + text
-        return [TextContent(type="text", text=text)]
+        return [TextContent(type="text", text=str(text))], data
 
     return server
 
