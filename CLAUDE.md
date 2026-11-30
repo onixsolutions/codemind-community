@@ -26,6 +26,9 @@ and serves it to AI coding tools through 11 MCP tools. Free and open source (MIT
 | `codemind/mcp/` | MCP stdio server, the 11 tools, tool registration for AI clients |
 | `codemind/scaffold/`, `knowledge/`, `health/`, `ai/` | Code generation, generated docs, checks, optional AI features |
 | `tests/` | One test package per module |
+| `plugin/` | The Claude Code plugin `codemind`: manifest, skills, commands, and `bin/` launchers that fetch the standalone program |
+| `packaging/` | Standalone program build (PyInstaller), npm package assembly, Homebrew formula generator, end-to-end tests |
+| `npm/`, `Formula/`, `scripts/install.sh` | npm launcher package, Homebrew formula (generated), install script |
 
 ## Working here
 
@@ -42,6 +45,17 @@ bash scripts/check-no-internal-details.sh
 - Never write outside `.codemind/` without the user asking.
 - Tests never make real network or API calls.
 - User-facing output goes through Rich; `serve` must keep stdout clean for the MCP protocol.
+- Tests must pass on Linux, macOS and Windows. Paths stored in the graph always use forward slashes.
+- Files in `plugin/bin/` are what users run: keep the POSIX launcher, the `.cmd` and the `.ps1`
+  in step, and keep `.gitattributes` to rules the plugin directory accepts (`eol=lf`, or `-text`).
+
+## Releasing
+
+A tag `vX.Y.Z` on `main` runs `.github/workflows/publish.yml`: tests, the five standalone programs,
+then PyPI, the GitHub Release and npm (trusted publishing, no stored tokens). The plugin and the
+Homebrew formula point at a published release, so they move afterwards:
+`python packaging/after_release.py X.Y.Z`, then let "Plugin against the release" and
+"Homebrew formula" pass before merging. `Formula/codemind.rb` is generated; do not edit it by hand.
 
 ## Adding things
 
