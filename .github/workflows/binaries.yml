@@ -7,6 +7,8 @@ on:
     branches: ["**"]   # not on tags: the release workflow calls this itself
     paths:
       - "packaging/**"
+      - "!packaging/build_formula.py"
+      - "!packaging/after_release.py"
       - "plugin/bin/**"
       - ".github/workflows/binaries.yml"
   workflow_dispatch:
