@@ -7,7 +7,7 @@ param([string]$ProjectDir = (Get-Location).Path)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-$Version = "0.4.1"
+$Version = "0.5.0"
 $Package = "codemind-sh>=$Version"
 $Releases = if ($env:CODEMIND_RELEASE_URL) { $env:CODEMIND_RELEASE_URL } else { "https://github.com/onixsolutions/codemind-community/releases/download" }
 $Data = if ($env:CLAUDE_PLUGIN_DATA) { $env:CLAUDE_PLUGIN_DATA } else { Join-Path $HOME ".codemind\plugin" }
