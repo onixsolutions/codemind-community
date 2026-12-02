@@ -62,6 +62,14 @@ class TestToolList:
         ))
         assert {t.name for t in result.root.tools} == EXPECTED_TOOLS
 
+    def test_tool_definitions_stay_small(self) -> None:
+        """They are sent to the model on every turn of every session, used or not."""
+        import json
+
+        size = sum(len(json.dumps({"name": t.name, "description": t.description,
+                                   "inputSchema": t.inputSchema})) for t in _TOOLS)
+        assert size < 5000, f"tool definitions grew to {size} characters"
+
     def test_every_tool_has_a_description_and_object_schema(self) -> None:
         for tool in _TOOLS:
             assert len(tool.description or "") > 20, tool.name

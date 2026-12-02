@@ -2,6 +2,20 @@
 
 All notable changes to CodeMind are documented here.
 
+## Unreleased
+
+### Changed
+- **Smaller tool definitions.** The 11 tool descriptions are sent to the model on every turn; they
+  are about a third shorter now.
+
+### Fixed
+- **URLs passed through an Angular template** (`[searchUrl]="ROUTES.CATEGORY_SEARCH"`) link the
+  component that owns the template to the backend controller, marked `via: "template_input"`.
+- **Results say when a list of frontend callers may be incomplete.** If the project has classes
+  that request a URL they are handed at run time, `get_connections` and `trace_request` name
+  them in `frontend_callers_note`. A benchmark run showed an assistant trusting an incomplete
+  list; it now gets told to check.
+
 ## 0.5.0 — 2026-12-01
 
 ### Added

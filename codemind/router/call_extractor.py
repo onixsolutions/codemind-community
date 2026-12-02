@@ -693,6 +693,83 @@ def _imported_word_constants(source: str, src_path: Path) -> dict[str, str]:
     return constants
 
 
+# ── URLs handed to another component in a template ──────────────────────────
+#
+#   <app-search-dropdown [searchUrl]="ROUTES.CATEGORY_SEARCH"></app-search-dropdown>
+#
+# The component that owns this template decides which endpoint is called; the generic child
+# that performs the request only sees an ``@Input()``. Static analysis of the child alone finds
+# nothing, so the owner is given the call, marked as passed through its template.
+
+_URLISH_NAME = r"\w*(?:url|uri|endpoint|api|path|href)\w*"
+_TEMPLATE_BINDING_RE = re.compile(
+    rf'\[({_URLISH_NAME})\]\s*=\s*"([^"]+)"|\s({_URLISH_NAME})\s*=\s*"(/[^"]*)"', re.IGNORECASE
+)
+_TEMPLATE_URL_RE = re.compile(r'templateUrl\s*:\s*[`"\']([^`"\']+)[`"\']')
+_INLINE_TEMPLATE_RE = re.compile(r'\btemplate\s*:\s*`([^`]*)`', re.DOTALL)
+_PATH_CONST_RE = re.compile(
+    r'\b([A-Z][A-Z0-9_]*)\s*(?::\s*string)?\s*[:=]\s*[`"\']([^`"\'\n]*/[^`"\'\n]*)[`"\']'
+)
+_URL_INPUT_RE = re.compile(
+    rf'@Input\([^)]*\)\s*(?:(?:public|protected|private|readonly)\s+)*({_URLISH_NAME})\b',
+    re.IGNORECASE,
+)
+
+
+def _path_constants_in(path: Path) -> dict[str, str]:
+    """Upper-case constants whose value looks like a path: ``{CATEGORY_SEARCH: '/category/search'}``."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    return {m.group(1): m.group(2) for m in _PATH_CONST_RE.finditer(text)}
+
+
+def _template_passed_urls(source: str, src_path: Path) -> list[str]:
+    """Paths this component hands to child components through URL-like template inputs."""
+    from codemind.router.project_files import parsed_once
+
+    template = ""
+    m = _TEMPLATE_URL_RE.search(source)
+    if m:
+        try:
+            template = (src_path.parent / m.group(1)).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            template = ""
+    else:
+        inline = _INLINE_TEMPLATE_RE.search(source)
+        template = inline.group(1) if inline else ""
+    if not template:
+        return []
+
+    constants: dict[str, str] = dict(_PATH_CONST_RE.findall(source))
+    for imp in _TS_IMPORT_RE.finditer(source):
+        imported_file = _resolve_ts_import(src_path, imp.group(1))
+        if imported_file is not None:
+            constants.update(parsed_once("path-constants", imported_file, _path_constants_in))
+
+    paths: list[str] = []
+    for bound_name, expr, _plain_name, literal in _TEMPLATE_BINDING_RE.findall(template):
+        value: str | None = literal or None
+        if bound_name:
+            expr = expr.strip()
+            quoted = re.fullmatch(r"'([^']*)'", expr)
+            if quoted:
+                value = quoted.group(1)
+            else:
+                value = constants.get(expr.rsplit(".", 1)[-1])
+        if value and "/" in value:
+            path = _finish_path(value)
+            if path and path not in paths:
+                paths.append(path)
+    return paths
+
+
+def takes_url_from_caller(source: str) -> bool:
+    """True for a class that makes HTTP requests to a URL it receives through an ``@Input()``."""
+    return bool(_HTTP_CALL_RE.search(source) and _URL_INPUT_RE.search(source))
+
+
 def _word_constants_in(path: Path) -> dict[str, str]:
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -764,6 +841,21 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
             ))
             calls.extend(_extract_react_calls(source, node.id))
             calls.extend(_extract_axios_instance_calls(source, node.id))
+
+        if node.type == "component":
+            via_template = _template_passed_urls(source, src_path)
+            if node.metadata is None:
+                node.metadata = {}
+            if via_template:
+                node.metadata["api_calls_via_template"] = via_template
+                calls.extend(ApiCall(node_id=node.id, method="*", path=p, raw="template input")
+                             for p in via_template)
+            else:
+                node.metadata.pop("api_calls_via_template", None)
+            if takes_url_from_caller(source):
+                node.metadata["http_url_from_caller"] = True
+            else:
+                node.metadata.pop("http_url_from_caller", None)
 
         # GraphQL: scan node's own source AND 1-level imported files
         calls.extend(_extract_graphql_calls(source, node.id))

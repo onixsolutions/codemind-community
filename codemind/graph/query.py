@@ -47,6 +47,8 @@ class ConnectionResult:
     called_by: list[GraphNode]           = field(default_factory=list)  # who calls it
     calls_backend: list[GraphNode]       = field(default_factory=list)  # cross-layer: endpoints it calls
     called_by_frontend: list[GraphNode]  = field(default_factory=list)  # cross-layer: frontend callers
+    via_template: set[str]               = field(default_factory=set)   # ids linked only by a template input
+    url_takers: list[GraphNode]          = field(default_factory=list)  # see url_taking_components()
 
 
 @dataclass
@@ -132,8 +134,34 @@ def get_connections(graph: CodeGraph, name: str) -> ConnectionResult | None:
             result.called_by.append(src)
         elif edge.kind == EDGE_CROSS_LAYER:
             result.called_by_frontend.append(src)
+            if edge.meta.get("via") == "template_input":
+                result.via_template.add(src.id)
 
+    if (node.metadata or {}).get("routes"):
+        result.url_takers = url_taking_components(graph)
     return result
+
+
+def url_taking_components(graph: CodeGraph) -> list[GraphNode]:
+    """Frontend classes that make HTTP requests to a URL they are handed at run time.
+
+    Which endpoints they reach depends on their users, so a list of an endpoint's frontend
+    callers cannot be proven complete when any exist.
+    """
+    return [n for n in graph.nodes.values() if (n.metadata or {}).get("http_url_from_caller")]
+
+
+def incomplete_callers_note(takers: list[GraphNode]) -> str:
+    """Plain-text warning for results that list frontend callers; empty when there is nothing to warn about."""
+    if not takers:
+        return ""
+    names = ", ".join(n.name for n in takers[:5]) + (" and others" if len(takers) > 5 else "")
+    return (
+        f"The list of frontend callers may be incomplete: {names} "
+        f"make{'s' if len(takers) == 1 else ''} HTTP requests to a URL passed in at run time, "
+        "so they can reach this endpoint without a link in the graph. "
+        "Search the frontend for the path to be sure."
+    )
 
 
 def impact_of(graph: CodeGraph, name: str) -> ImpactResult | None:
@@ -409,7 +437,12 @@ def format_connections(result: ConnectionResult) -> str:
     if result.called_by_frontend:
         lines.append("\n### Called by frontend (cross-layer)")
         for n in result.called_by_frontend:
-            lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`")
+            how = " — passes the URL to a child component in its template" \
+                if n.id in result.via_template else ""
+            lines.append(f"- `{n.name}` ({n.type}) — `{n.file}`{how}")
+    note = incomplete_callers_note(result.url_takers)
+    if note:
+        lines.append(f"\n> {note}")
 
     return "\n".join(lines)
 
@@ -546,7 +579,12 @@ def connections_to_dict(result: ConnectionResult) -> dict:
         "injected_by": [node_ref(n) for n in result.injected_by],
         "called_by": [node_ref(n) for n in result.called_by],
         "calls_backend": [node_ref(n) for n in result.calls_backend],
-        "called_by_frontend": [node_ref(n) for n in result.called_by_frontend],
+        "called_by_frontend": [
+            {**node_ref(n), "via": "template_input"} if n.id in result.via_template else node_ref(n)
+            for n in result.called_by_frontend
+        ],
+        **({"frontend_callers_note": incomplete_callers_note(result.url_takers)}
+           if result.url_takers else {}),
     }
 
 

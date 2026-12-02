@@ -495,10 +495,16 @@ def tool_trace_request(graph: CodeGraph, path: str) -> ToolResult:
                 "frontend": _ref_or_id(graph, src), "backend": _ref_or_id(graph, tgt),
             })
 
+    extra: dict[str, object] = {}
+    note = gq.incomplete_callers_note(gq.url_taking_components(graph))
+    if note:
+        lines.append(f"\n> {note}")
+        extra["frontend_callers_note"] = note
+
     return _ok(
         "\n".join(lines),
         path=path, matched_path=query_path,
-        backend=backend_data, frontend=frontend_data, cross_layer=cross_data,
+        backend=backend_data, frontend=frontend_data, cross_layer=cross_data, **extra,
     )
 
 

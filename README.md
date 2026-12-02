@@ -153,6 +153,12 @@ A component is `{id, name, type, file}` wherever one is listed. The subject of a
 | `enrich_node`, `add_component` | `component` |
 | `index_file` | `file`, `language`, `content`, `message` (what to do with it) |
 
+Frontend-to-backend links come from reading the source, so they can be incomplete. A frontend
+caller that only passes the URL to a child component in its template has `via: "template_input"`.
+When the project has classes that request a URL they are handed at run time, `get_connections`
+(for a controller) and `trace_request` add `frontend_callers_note`, naming them: search the
+frontend for the path if you need every caller.
+
 Counts are always exact. Through MCP, the two `impact_analysis` lists hold at most the 100
 nearest dependents each, so one call cannot flood an AI client's context; when that happens the
 result has `truncated: true`. The command line has no such limit.

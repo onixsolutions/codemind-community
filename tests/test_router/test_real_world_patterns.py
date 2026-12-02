@@ -277,3 +277,68 @@ paths:
         (root / "backend" / "api.yml").write_text("just: a config file\n", encoding="utf-8")
         enrich_graph_with_routes(g, root)
         assert not (g.nodes["c.OwnerRestController"].metadata or {}).get("routes")
+
+
+class TestUrlsPassedThroughTemplates:
+    def _project(self, tmp_path: Path) -> CodeGraph:
+        (tmp_path / "routes.constant.ts").write_text(
+            "export class Routes {\n  static CATEGORY_SEARCH = '/product/category/search?term=';\n}\n",
+            encoding="utf-8")
+        (tmp_path / "supplier.component.ts").write_text("""
+            import { Routes } from './routes.constant';
+            @Component({ selector: 'app-supplier', templateUrl: './supplier.component.html' })
+            export class SupplierComponent { protected readonly ROUTES = Routes; }""", encoding="utf-8")
+        (tmp_path / "supplier.component.html").write_text("""
+            <app-search-dropdown [option]="'title'" [searchUrl]="ROUTES.CATEGORY_SEARCH">
+            </app-search-dropdown>
+            <a routerLink="/products/list">Products</a>""", encoding="utf-8")
+        (tmp_path / "search-dropdown.component.ts").write_text("""
+            export class SearchDropdownComponent {
+              @Input() public searchUrl = '';
+              constructor(private http: HttpClient) {}
+              run(term: string) { return this.http.get(this.base + this.searchUrl + term); }
+            }""", encoding="utf-8")
+        g = CodeGraph.empty("p")
+        for node_id, name in (("supplier.component", "SupplierComponent"),
+                              ("search-dropdown.component", "SearchDropdownComponent")):
+            g.add_node(GraphNode(id=node_id, name=name, type="component", language="typescript",
+                                 package="", file=f"{node_id}.ts"))
+        g.add_node(GraphNode(id="c.CategoryEndpoint", name="CategoryEndpoint", type="controller",
+                             language="java", package="c", file="CategoryEndpoint.java",
+                             metadata={"routes": ["/api/v1/product/category/search"]}))
+        enrich_graph_with_api_calls(g, tmp_path)
+        create_cross_layer_edges(g)
+        return g
+
+    def test_the_component_that_owns_the_template_is_linked(self, tmp_path: Path) -> None:
+        g = self._project(tmp_path)
+        assert g.nodes["supplier.component"].metadata["api_calls_via_template"] == [
+            "/product/category/search"]
+        links = [(e.source, e.target, e.meta["via"]) for e in g.edges if e.kind == "cross_layer"]
+        assert links == [("supplier.component", "c.CategoryEndpoint", "template_input")]
+
+    def test_a_component_that_takes_its_url_from_a_caller_is_flagged(self, tmp_path: Path) -> None:
+        g = self._project(tmp_path)
+        assert g.nodes["search-dropdown.component"].metadata.get("http_url_from_caller") is True
+        assert not g.nodes["supplier.component"].metadata.get("http_url_from_caller")
+
+    def test_results_say_how_a_caller_is_linked_and_that_the_list_may_be_incomplete(
+        self, tmp_path: Path,
+    ) -> None:
+        from codemind.mcp.tools import tool_get_connections, tool_trace_request
+
+        g = self._project(tmp_path)
+        result = tool_get_connections(g, "CategoryEndpoint")
+        assert result.data["called_by_frontend"][0]["name"] == "SupplierComponent"
+        assert result.data["called_by_frontend"][0]["via"] == "template_input"
+        assert "SearchDropdownComponent" in result.data["frontend_callers_note"]
+        assert "passes the URL to a child component" in result and "may be incomplete" in result
+        trace = tool_trace_request(g, "/api/v1/product/category/search")
+        assert "SearchDropdownComponent" in trace.data["frontend_callers_note"]
+
+    def test_no_note_without_such_components(self, tmp_path: Path) -> None:
+        from codemind.mcp.tools import tool_get_connections
+
+        g = self._project(tmp_path)
+        g.nodes["search-dropdown.component"].metadata.pop("http_url_from_caller")
+        assert "frontend_callers_note" not in tool_get_connections(g, "CategoryEndpoint").data

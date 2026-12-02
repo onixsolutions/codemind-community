@@ -57,285 +57,108 @@ logger = logging.getLogger(__name__)
 
 # ── Tool schemas ───────────────────────────────────────────────────────────────
 
+# Every tool definition is sent to the model on each turn of every session, used or not, so the
+# wording is kept short. Tests pin the total size (tests/test_mcp/test_server.py).
+
+_COMPONENT = {"type": "string", "description": "Class name, or its full id."}
+
+
+def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> Tool:
+    return Tool(
+        name=name,
+        description=description,
+        inputSchema={"type": "object", "properties": properties, "required": required},
+    )
+
+
+def _text(description: str) -> dict[str, str]:
+    return {"type": "string", "description": description}
+
+
 _TOOLS: list[Tool] = [
-    Tool(
-        name="get_connections",
-        description=(
-            "Return all direct connections of a component: what it injects, what it calls, "
-            "what it extends/implements, which components depend on it, and — for fullstack "
-            "projects — which frontend services call it or which backend controllers it connects to "
-            "(cross-layer edges). "
-            "Use this to understand how a class fits into the system before modifying it, "
-            "or to answer 'what frontend components call OfferController?'"
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "component": {
-                    "type": "string",
-                    "description": (
-                        "Simple class name (e.g. 'KpiCalculationService') "
-                        "or fully-qualified ID (e.g. 'com.app.kpi.business.kpicalculation.KpiCalculationService')."
-                    ),
-                },
-            },
-            "required": ["component"],
-        },
+    _tool(
+        "get_connections",
+        "Everything directly connected to a component: what it injects, calls, extends and "
+        "implements, what depends on it, and frontend-to-backend links (which frontend classes "
+        "call a controller, which controllers a frontend class calls). Use before changing a class.",
+        {"component": _COMPONENT}, ["component"],
     ),
-    Tool(
-        name="impact_analysis",
-        description=(
-            "Show everything that would be affected if a component changes. "
-            "Returns direct dependents (distance 1) and indirect dependents (distance 2+). "
-            "Run this before refactoring to understand blast radius."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "component": {
-                    "type": "string",
-                    "description": "Simple class name or fully-qualified ID.",
-                },
-            },
-            "required": ["component"],
-        },
+    _tool(
+        "impact_analysis",
+        "Everything affected if a component changes: direct dependents and, transitively, "
+        "theirs, each with its distance. Use before refactoring.",
+        {"component": _COMPONENT}, ["component"],
     ),
-    Tool(
-        name="find_components",
-        description=(
-            "Search for components by name, package, method names, or type. "
-            "Use this to discover what already exists before writing new code. "
-            "When a component is not in the graph, automatically searches the project "
-            "filesystem for matching source files and returns their content — "
-            "you must then call add_component for each discovered class/service/widget "
-            "before answering the user."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": (
-                        "Free-text search string, e.g. 'threshold evaluation', "
-                        "'kpi calculation', 'email notification'."
-                    ),
-                },
-            },
-            "required": ["query"],
-        },
+    _tool(
+        "find_components",
+        "Search components by name, package, method or type, to see what exists before writing "
+        "new code. If nothing matches, it returns matching unindexed source files: call "
+        "add_component for each class in them before answering.",
+        {"query": _text("Search words, e.g. 'email notification'.")}, ["query"],
     ),
-    Tool(
-        name="find_for_task",
-        description=(
-            "Given a task description, find all relevant existing components and "
-            "identify gaps (missing implementations, disconnected services). "
-            "Use this at the start of any new feature to understand what already exists "
-            "and where to plug the new code in."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "description": {
-                    "type": "string",
-                    "description": (
-                        "Plain-English task description, e.g. "
-                        "'send email notification when KPI drops below threshold'."
-                    ),
-                },
-            },
-            "required": ["description"],
-        },
+    _tool(
+        "find_for_task",
+        "For a planned feature: the existing components that are relevant, and gaps such as "
+        "missing implementations. Use at the start of a feature.",
+        {"description": _text("The task in plain words.")}, ["description"],
     ),
-    Tool(
-        name="get_pattern",
-        description=(
-            "Return the most complete existing module in the project "
-            "(service + controller + entity + repository) as a copy-me template. "
-            "Use this when creating a new module to follow the project's structure."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {},
-            "required": [],
-        },
+    _tool(
+        "get_pattern",
+        "The most complete existing module (service, controller, entity, repository) to copy "
+        "when creating a new one.",
+        {}, [],
     ),
-    Tool(
-        name="record_decision",
-        description=(
-            "Record a decision at the end of a task: what was built, which components "
-            "were created or modified, and the business reason. "
-            "Call this after every completed task so future sessions have context."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "summary": {
-                    "type": "string",
-                    "description": "One-line summary of the task completed, e.g. 'Add email alert on KPI drop'.",
-                },
-                "components": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": (
-                        "Names of components created or modified, "
-                        "e.g. ['KpiAlertService', 'ThresholdEvaluator']. "
-                        "Simple class names are fine; the tool resolves metadata from the graph."
-                    ),
-                },
-                "reason": {
-                    "type": "string",
-                    "description": "Business reason or context, e.g. 'Requirement: notify faculty head when KPI falls below 70%'.",
-                },
-                "pattern_notes": {
-                    "type": "string",
-                    "description": "Optional notes about the pattern followed (e.g. which existing module was used as a template).",
-                },
-            },
-            "required": ["summary", "components", "reason"],
+    _tool(
+        "record_decision",
+        "Record what a finished task built and why, so later sessions have the context.",
+        {
+            "summary": _text("One line: what was done."),
+            "components": {"type": "array", "items": {"type": "string"},
+                           "description": "Names of components created or changed."},
+            "reason": _text("Why: the requirement or context."),
+            "pattern_notes": _text("Optional: which existing module was followed."),
         },
+        ["summary", "components", "reason"],
     ),
-    Tool(
-        name="get_decisions",
-        description=(
-            "Return recent decision records from .codemind/decisions/. "
-            "Call this at the start of any task that touches existing features "
-            "to see what was already built and why."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "limit": {
-                    "type": "integer",
-                    "description": "Maximum number of recent decisions to return (default 5).",
-                },
-            },
-            "required": [],
-        },
+    _tool(
+        "get_decisions",
+        "Recent decision records: what was built before and why. Use before touching an "
+        "existing feature.",
+        {"limit": {"type": "integer", "description": "How many (default 5)."}}, [],
     ),
-    Tool(
-        name="trace_request",
-        description=(
-            "Trace an HTTP API path across the fullstack: find which frontend component "
-            "calls the endpoint, and which backend controller handles it. "
-            "Use this to understand the full request flow for any API route, "
-            "e.g. '/api/offers' or '/api/users/{id}'."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": (
-                        "HTTP API path to trace, e.g. '/api/offers', '/api/users/{id}'. "
-                        "Leading slash is required."
-                    ),
-                },
-            },
-            "required": ["path"],
-        },
+    _tool(
+        "trace_request",
+        "Follow an HTTP path across the stack: the backend controller that serves it and the "
+        "frontend classes that call it.",
+        {"path": _text("API path with a leading slash, e.g. '/api/users/{id}'.")}, ["path"],
     ),
-    Tool(
-        name="enrich_node",
-        description=(
-            "Store AI-discovered notes on a graph node so they persist across sessions. "
-            "Use this when you discover something structural about a component that the "
-            "graph doesn't capture: business rules, non-obvious dependencies, architectural intent. "
-            "The notes are saved to graph.json and shown by get_connections in future sessions. "
-            "Call this whenever you learn something important about a component."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "component": {
-                    "type": "string",
-                    "description": (
-                        "Simple class name (e.g. 'KpiCalculationService') "
-                        "or fully-qualified ID."
-                    ),
-                },
-                "notes": {
-                    "type": "string",
-                    "description": (
-                        "Free-text notes about this component, e.g. "
-                        "'Implements threshold comparison using a configurable tolerance. "
-                        "Always called before AlertService in the evaluation pipeline.'"
-                    ),
-                },
-            },
-            "required": ["component", "notes"],
-        },
+    _tool(
+        "enrich_node",
+        "Save a note on a component (a business rule, a non-obvious dependency). It is shown by "
+        "get_connections in later sessions.",
+        {"component": _COMPONENT, "notes": _text("The note.")}, ["component", "notes"],
     ),
-    Tool(
-        name="index_file",
-        description=(
-            "Read a source file and return its content so you can analyse and index it. "
-            "Use this when find_components returns no results for a file in a language "
-            "not natively parsed by CodeMind (Dart, Kotlin, Swift, Go, Ruby, Rust, C#, PHP). "
-            "Workflow: (1) call index_file(path) to get the file content, "
-            "(2) analyse the code yourself, "
-            "(3) call add_component once per class/service/widget/provider found. "
-            "No API key required."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": (
-                        "Absolute or project-relative path to the source file, "
-                        "e.g. 'lib/services/product_service.dart'."
-                    ),
-                },
-            },
-            "required": ["path"],
-        },
+    _tool(
+        "index_file",
+        "Read a source file in a language CodeMind does not parse (Dart, Kotlin, Swift, Go, "
+        "Ruby, Rust, C#, PHP) so you can index it: then call add_component once per class in it.",
+        {"path": _text("File path, absolute or relative to the project.")}, ["path"],
     ),
-    Tool(
-        name="add_component",
-        description=(
-            "Add a single component to the knowledge graph and persist it permanently. "
-            "Call this after index_file — once per class, service, provider, widget, or "
-            "repository you identify in the file. "
-            "The component will be available to find_components, get_connections, and "
-            "impact_analysis in all future sessions."
-        ),
-        inputSchema={
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "description": "Class or service name, e.g. 'ProductService'.",
-                },
-                "node_type": {
-                    "type": "string",
-                    "description": (
-                        "Component type: service | controller | repository | entity | "
-                        "component | widget | provider | class."
-                    ),
-                },
-                "file": {
-                    "type": "string",
-                    "description": (
-                        "Project-relative file path, "
-                        "e.g. 'lib/services/product_service.dart'."
-                    ),
-                },
-                "language": {
-                    "type": "string",
-                    "description": "Language name, e.g. 'dart', 'kotlin', 'swift'.",
-                },
-                "description": {
-                    "type": "string",
-                    "description": "Optional one-line description of what this component does.",
-                },
-                "methods": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Optional list of public method names.",
-                },
-            },
-            "required": ["name", "node_type", "file", "language"],
+    _tool(
+        "add_component",
+        "Add one component to the graph permanently. Use after index_file, once per class.",
+        {
+            "name": _text("Class name."),
+            "node_type": _text(
+                "service, controller, repository, entity, component, widget, provider or class."
+            ),
+            "file": _text("File path relative to the project."),
+            "language": _text("e.g. 'dart'."),
+            "description": _text("Optional one-line description."),
+            "methods": {"type": "array", "items": {"type": "string"},
+                        "description": "Optional public method names."},
         },
+        ["name", "node_type", "file", "language"],
     ),
 ]
 

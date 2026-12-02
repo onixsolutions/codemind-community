@@ -131,19 +131,21 @@ def create_cross_layer_edges(graph: CodeGraph) -> int:
         api_calls = node.metadata.get("api_calls", []) if node.metadata else []
         if not api_calls:
             continue
-        matched_targets: set[str] = set()
+        via_template = set(node.metadata.get("api_calls_via_template", []))
+        matched_targets: dict[str, bool] = {}   # controller id -> every match came from a template
         for call_path in api_calls:
             for route_path, controller_ids in route_index.items():
                 if _paths_match(call_path, route_path):
                     for cid in controller_ids:
                         if cid != node.id and (node.id, cid) not in existing:
-                            matched_targets.add(cid)
-        for target_id in matched_targets:
+                            only_template = call_path in via_template
+                            matched_targets[cid] = matched_targets.get(cid, True) and only_template
+        for target_id, only_template in matched_targets.items():
             new_edges.append(GraphEdge(
                 source=node.id,
                 target=target_id,
                 kind=EDGE_CROSS_LAYER,
-                meta={"via": "http_route"},
+                meta={"via": "template_input" if only_template else "http_route"},
             ))
             existing.add((node.id, target_id))
 
