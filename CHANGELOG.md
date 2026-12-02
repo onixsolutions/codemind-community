@@ -2,7 +2,7 @@
 
 All notable changes to CodeMind are documented here.
 
-## Unreleased
+## 0.5.1 — 2026-12-02
 
 ### Changed
 - **Smaller tool definitions.** The 11 tool descriptions are sent to the model on every turn; they
