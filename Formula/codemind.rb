@@ -2,28 +2,28 @@
 class Codemind < Formula
   desc "Local knowledge graph of your codebase for AI coding tools (MCP)"
   homepage "https://codemind.sh"
-  version "0.5.0"
+  version "0.5.1"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/onixsolutions/codemind-community/releases/download/v0.5.0/codemind-0.5.0-macos-arm64.tar.gz"
-      sha256 "c0ca0ea8ce35026b7d85c06cf897712b0c8b7792eec98b9c1f0a004ce97ada41"
+      url "https://github.com/onixsolutions/codemind-community/releases/download/v0.5.1/codemind-0.5.1-macos-arm64.tar.gz"
+      sha256 "5e593e00f755143e33e1b4af3152b0d261d7a997673abb652372f9ff037eb99c"
     end
     on_intel do
-      url "https://github.com/onixsolutions/codemind-community/releases/download/v0.5.0/codemind-0.5.0-macos-x64.tar.gz"
-      sha256 "7cfa2ec620c3249519003267b75c37fde2cbe141273fd00134e896a5a9d6c9d7"
+      url "https://github.com/onixsolutions/codemind-community/releases/download/v0.5.1/codemind-0.5.1-macos-x64.tar.gz"
+      sha256 "abc49c211ec326dfa51432ec604dc5e5e36f36cb9bb3c96345d457ac72287053"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/onixsolutions/codemind-community/releases/download/v0.5.0/codemind-0.5.0-linux-arm64.tar.gz"
-      sha256 "0d0ff0d2064f8003f8811a2facf8051fdedf36dbaed18a34ba588dc6851463b9"
+      url "https://github.com/onixsolutions/codemind-community/releases/download/v0.5.1/codemind-0.5.1-linux-arm64.tar.gz"
+      sha256 "b96cf329aaec38b32742dd4b81b6e4a164adee60dc72d2cce8af4f7814487875"
     end
     on_intel do
-      url "https://github.com/onixsolutions/codemind-community/releases/download/v0.5.0/codemind-0.5.0-linux-x64.tar.gz"
-      sha256 "5d1919b05279d20d6ed582a213694b32ea9f95e621a31efca4443751786d3319"
+      url "https://github.com/onixsolutions/codemind-community/releases/download/v0.5.1/codemind-0.5.1-linux-x64.tar.gz"
+      sha256 "7e388e6563f6bd20e3a95fb4d7620d6140820eb54aadc3b4bde3b63527ea630c"
     end
   end
 
