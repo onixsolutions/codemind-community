@@ -20,7 +20,7 @@ All notable changes to CodeMind are documented here.
 
 - **`codemind issues`: problems with a location and a suggested fix.** Frontend calls no backend
   route serves (with "did you mean"), HTTP method mismatches, two handlers for one route, circular
-  injection, controllers using repositories directly, controllers no frontend code calls. Findings
+  injection between beans, controllers no frontend code calls. Findings
   that depend on code CodeMind could not read are marked "check" and say why. Also an Issues panel
   on the graph page with a "Copy fix request" button, and a `find_issues` tool for assistants.
 - **`codemind refactor`: a refactoring plan for how components are connected.** Cycles with the

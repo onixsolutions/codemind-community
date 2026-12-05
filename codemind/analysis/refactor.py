@@ -112,9 +112,19 @@ def _break_cycles(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> lis
         names = " → ".join(graph.nodes[i].name for i in path)
         evidence = [{**_loc(graph.nodes[x]), "line": _calls_on(graph.nodes[x], graph.nodes[y]).get("line", 0),
                      "note": f"uses {graph.nodes[y].name}"} for x, y in links]
-        if not c.get("sites"):
-            steps = [f"Remove the {b.name} dependency from {a.name}: {a.name} never calls it, so the cycle "
+        if b.name in (_use(a).get("unused") or []):
+            steps = [f"Remove the {b.name} dependency from {a.name}: nothing in {a.name} uses it, so the cycle "
                      "exists only on paper."]
+            effort = "small"
+        elif not _use(a):
+            steps = [f"Cut one link, for example {a.name} → {b.name}. CodeMind could not read which calls it "
+                     "carries; look at what each class uses of the other and cut the lighter side.",
+                     f"Give {a.name} only what it needs from {b.name} through a small interface or a callback, "
+                     "or move the shared logic into a new class that neither depends on."]
+            effort = "medium"
+        elif not c.get("sites"):
+            steps = [f"Cut the link {a.name} → {b.name}: CodeMind found no direct calls through it (it may be "
+                     "passed on or used as a method reference). Check, then remove it or pass in only what is used."]
             effort = "small"
         else:
             used = ", ".join(f"`{m}()`" for m in c["methods"][:6])
@@ -197,7 +207,8 @@ def _wrong_layers(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> lis
                 title = f"{src.name} depends on {dst.name}, a layer above it"
             out.append(Refactoring(
                 kind="wrong_layer", title=title, why=why, steps=steps, effort="small",
-                evidence=[{**_loc(src, c.get("line", 0)), "note": f"{c.get('sites', 0)} call(s) to {dst.name}"},
+                evidence=[{**_loc(src, c.get("line", 0)),
+                           "note": f"{c['sites']} call(s) to {dst.name}" if c.get("sites") else f"uses {dst.name}"},
                           _loc(dst, dst.line)],
                 affected=_dependents(graph, src.id), components=[src.id, dst.id],
             ))
@@ -229,7 +240,9 @@ def _http_in_components(graph: CodeGraph) -> list[Refactoring]:
     for n in graph.nodes.values():
         if n.type == "service" and n.language in ("typescript", "javascript"):
             for path in (n.metadata or {}).get("api_calls", []):
-                services.setdefault(path.split("{")[0].rstrip("/"), n)
+                literal = [s for s in path.split("{")[0].split("/") if s]
+                if len(literal) >= 2:  # "/api" alone says nothing about which API
+                    services.setdefault("/" + "/".join(literal), n)
     for node in graph.nodes.values():
         if node.type != "component" or _is_test(node):
             continue
@@ -238,7 +251,8 @@ def _http_in_components(graph: CodeGraph) -> list[Refactoring]:
         calls = list(dict.fromkeys(d["path"] for d in details))
         if not calls:
             continue
-        owner = next((s for c in calls for p, s in services.items() if p and c.startswith(p)), None)
+        matches = [(len(p), s) for c in calls for p, s in services.items() if (c + "/").startswith(p + "/")]
+        owner = max(matches, key=lambda m: m[0])[1] if matches else None
         listed = ", ".join(f"`{c}`" for c in calls[:4])
         target = (f"{owner.name}, which already calls the same API" if owner else
                   f"a new service (e.g. `{node.name.removesuffix('Component')}Service`)")
@@ -338,6 +352,12 @@ def _split_classes(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> li
             affected=_dependents(graph, node.id), components=[node.id],
         ))
     return out
+
+
+def use_data_missing(graph: CodeGraph) -> bool:
+    """True when the graph was built before CodeMind recorded how dependencies are used."""
+    parsed = [n for n in graph.nodes.values() if n.language in ("java", "typescript")]
+    return bool(parsed) and not any("dependency_use" in (n.metadata or {}) for n in parsed)
 
 
 def find_refactorings(graph: CodeGraph) -> list[Refactoring]:

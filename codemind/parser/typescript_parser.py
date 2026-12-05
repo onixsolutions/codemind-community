@@ -673,8 +673,8 @@ class TypeScriptParser(BaseParser):
                           if u not in _SKIP and u[:1].isupper()]
                 if unused:
                     use = {**use, "unused": unused}
-            if use.get("calls") or use.get("unused"):
-                g_node.metadata["dependency_use"] = use
+            if inject_map:
+                g_node.metadata["dependency_use"] = {"methods": {}, "calls": {}, **use}
 
         # Project imports
         edges.extend(_import_edges(root, src, node_id, file_rel))

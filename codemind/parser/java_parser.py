@@ -401,6 +401,9 @@ def _unused_private_fields(body, src: bytes, field_map: dict[str, str]) -> list[
         mods = _get_modifiers(child)
         if mods is None or not any(_text(m, src) == "private" for m in mods.children):
             continue
+        if any(m.type in ("marker_annotation", "annotation") and _child_text(m, "name", src) in ("Getter", "Delegate")
+               for m in mods.children):
+            continue
         decl = child.child_by_field_name("declarator")
         name = decl.child_by_field_name("name") if decl is not None else None
         if name is not None and _text(name, src) in field_map:
@@ -524,7 +527,7 @@ class JavaParser(BaseParser):
             if type_name in injected:
                 continue
             injected.add(type_name)
-            via = "constructor" if var_name in cmap else "@Autowired"
+            via = "constructor" if var_name in cmap else ("field" if var_name in fmap else "@Autowired")
             edges.append(GraphEdge(
                 source=node_id,
                 target=type_name,
@@ -534,10 +537,13 @@ class JavaParser(BaseParser):
 
         edges.extend(_call_edges(body, src, node_id, combined))
         use = _dependency_use(body, src, combined)
-        unused = [u for u in _unused_private_fields(body, src, fmap) if u not in _SKIP and u[:1].isupper()]
+        # Lombok @Getter/@Data/@Value/@Delegate make fields readable without a reference in the body.
+        exposes = bool(set(anns) & {"Getter", "Data", "Value", "Delegate"})
+        unused = [] if exposes else [
+            u for u in _unused_private_fields(body, src, fmap) if u not in _SKIP and u[:1].isupper()]
         if unused:
             use = {**use, "unused": unused}
-        if use.get("calls") or unused:
-            g_node.metadata["dependency_use"] = use
+        if combined:
+            g_node.metadata["dependency_use"] = {"methods": {}, "calls": {}, **use}
 
         return g_node, edges

@@ -48,7 +48,11 @@ def test_cycle_between_spring_beans_is_also_an_issue() -> None:
     _inject(g, "B", "A")
     assert [i.kind for i in find_issues(g)] == ["dependency_cycle"]
     [r] = find_refactorings(g)
-    assert "never calls it" in r.steps[0] and r.effort == "small"
+    assert "could not read" in r.steps[0]  # no use data: claim nothing about calls
+    g.nodes["x.A"].metadata["dependency_use"] = {"methods": {}, "calls": {}, "unused": ["B"]}
+    g.nodes["x.B"].metadata["dependency_use"] = {"methods": {}, "calls": {"A": {"methods": ["x"], "line": 3, "sites": 4}}}
+    [r] = [x for x in find_refactorings(g) if x.kind == "break_cycle"]
+    assert "nothing in A uses it" in r.steps[0] and r.effort == "small"
 
 
 def test_controller_with_repository_points_at_the_service_that_owns_it() -> None:
@@ -106,3 +110,22 @@ def test_http_in_a_component_points_at_the_service_for_that_api() -> None:
     _n(g, "BusinessApiService", "service", lang="typescript", api_calls=["/api/business/{*}"])
     [r] = find_refactorings(g)
     assert r.kind == "http_in_component" and "BusinessApiService, which already calls the same API" in r.steps[0]
+
+
+def test_http_owner_needs_more_than_api() -> None:
+    g = CodeGraph.empty("p")
+    _n(g, "ReportComponent", "component", lang="typescript",
+       call_details=[{"path": "/api/reports/monthly", "method": "GET", "line": 12, "code": "url"}])
+    _n(g, "GenericApiService", "service", lang="typescript", api_calls=["/api/{*}"])
+    [r] = find_refactorings(g)
+    assert "a new service" in r.steps[0]
+
+
+def test_old_graph_is_flagged() -> None:
+    from codemind.analysis.refactor import use_data_missing
+
+    g = CodeGraph.empty("p")
+    _n(g, "A", "service")
+    assert use_data_missing(g)
+    g.nodes["x.A"].metadata["dependency_use"] = {"methods": {}, "calls": {}}
+    assert not use_data_missing(g)

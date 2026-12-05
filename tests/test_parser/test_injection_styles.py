@@ -116,3 +116,17 @@ export class XService {
                  .replace("XService", "XComponent"), encoding="utf-8")
     [comp] = TypeScriptParser().parse(g, tmp_path).nodes
     assert "unused" not in comp.metadata.get("dependency_use", {})
+
+
+def test_lombok_getters_make_fields_used(tmp_path: Path) -> None:
+    f = tmp_path / "Holder.java"
+    f.write_text("""
+package x;
+@Getter
+@RequiredArgsConstructor
+public class Holder {
+    private final ConfigService config;
+}
+""", encoding="utf-8")
+    [node] = JavaParser().parse(f, tmp_path).nodes
+    assert "unused" not in node.metadata["dependency_use"]

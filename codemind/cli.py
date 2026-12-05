@@ -992,8 +992,7 @@ def issues(
     """Find problems in the graph, each with its location and a suggested fix.
 
     Frontend calls no backend route serves, HTTP method mismatches, two handlers for one
-    route, circular injection, controllers using repositories directly, controllers no
-    frontend code calls. Findings CodeMind cannot be sure of are marked "check".
+    route, circular injection between beans, controllers no frontend code calls. Findings CodeMind cannot be sure of are marked "check".
 
     Examples:
 
@@ -1055,7 +1054,7 @@ def refactor(
 
       codemind refactor --json
     """
-    from codemind.analysis.refactor import KINDS, find_refactorings
+    from codemind.analysis.refactor import KINDS, find_refactorings, use_data_missing
     from codemind.graph.store import GraphStore
 
     project = _get_project(path)
@@ -1064,11 +1063,16 @@ def refactor(
         console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
         raise typer.Exit(1)
     plan = find_refactorings(graph)
+    stale = use_data_missing(graph)
     if as_json:
-        _print_json({"ok": True, "refactorings": [r.to_dict() for r in plan]})
+        _print_json({"ok": True, "refactorings": [r.to_dict() for r in plan], "rescan_needed": stale})
         raise typer.Exit(0)
     console.print()
-    if not plan:
+    if stale:
+        console.print("  [yellow]![/yellow] This graph was built by an older CodeMind and does not record how "
+                      "dependencies are used, so most suggestions cannot be made. Run [bold cyan]codemind scan[/bold cyan].")
+        console.print()
+    if not plan and not stale:
         console.print("  [green]✓[/green] Nothing to suggest: no cycles, unused dependencies, layer shortcuts or "
                       "classes doing several jobs were found.")
     for k, r in enumerate(plan, 1):
