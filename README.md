@@ -107,9 +107,33 @@ This creates `.mcp.json` at your project root (the format Claude Code requires):
 
 `codemind serve` always includes the file watcher — graph.json is kept current on every save so the AI always answers with structural facts, never stale data.
 
+## Finding problems: `codemind issues`
+
+CodeMind checks the graph for problems and gives each one its location and a suggested fix:
+
+- **Frontend calls that no backend route serves** (an endpoint that was removed, renamed or never
+  built), with "did you mean" when a close route exists.
+- **HTTP method mismatches** (the frontend sends DELETE, the route only takes GET), which fail with
+  405.
+- **Two handlers for the same route**, which Spring refuses at startup.
+- **Circular injection** (Spring and Angular both fail on it).
+- **Controllers that use repositories directly**, and controllers no frontend code calls (shown
+  with `--all`, since another client may use them).
+
+```bash
+codemind issues          # problems, with file:line and a fix for each
+codemind issues --json   # the same for scripts and CI
+```
+
+CodeMind reads code without running it. A finding marked **check** depends on something it could
+not read; the output says what, so a clean list is never mistaken for proof. In `codemind view`
+the Issues button lists the same findings on the graph, each with a **Copy fix request** button:
+paste it into Claude Code to make the change. Claude can also ask for them itself through the
+`find_issues` tool.
+
 ## The MCP tools
 
-Once connected, Claude Code (or any MCP-compatible tool) is offered five tools:
+Once connected, Claude Code (or any MCP-compatible tool) is offered six tools:
 
 | Tool | What it answers |
 |------|----------------|
@@ -117,12 +141,13 @@ Once connected, Claude Code (or any MCP-compatible tool) is offered five tools:
 | `impact_analysis(component)` | Everything that breaks if this component changes, sorted by distance. |
 | `trace_request(path)` | The frontend classes that call an HTTP path and the backend controller that serves it. |
 | `find_components(query)` | Free-text search across names, packages and method names. |
+| `find_issues(component?)` | Problems with file:line and a suggested fix (see `codemind issues`). |
 | `view_graph(component?)` | Opens the interactive picture of the graph in the browser (see `codemind view`). |
 
 Seven more tools exist but are not offered by default: `find_for_task`, `get_pattern`,
 `record_decision`, `get_decisions`, `enrich_node`, `index_file` and `add_component`. Every
 tool an assistant is offered costs context on every turn, and in our benchmarks Claude Code
-never chose these. Start the server with `CODEMIND_ALL_TOOLS=1` to offer all twelve.
+never chose these. Start the server with `CODEMIND_ALL_TOOLS=1` to offer all thirteen.
 
 ### Structured output
 

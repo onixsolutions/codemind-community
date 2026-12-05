@@ -140,3 +140,16 @@ def test_link_evidence_reaches_the_page() -> None:
 def test_links_from_an_old_graph_say_so() -> None:
     data = build_view_data(_graph())  # no evidence recorded on its links
     assert all(not ev["has_evidence"] for ev in data["evidence"].values())
+
+
+def test_issues_reach_the_page_with_their_components() -> None:
+    g = _graph()
+    g.nodes["web/app/orders/order.service"].metadata = {
+        "api_calls": ["/api/orders/{*}/archive"],
+        "call_details": [{"path": "/api/orders/{*}/archive", "method": "POST", "line": 9, "code": "url"}]}
+    data = build_view_data(g)
+    names = [n[0] for n in data["nodes"]]
+    [issue] = [i for i in data["issues"] if i["kind"] == "unmatched_call"]
+    assert names[issue["nodes"][0]] == "OrderService"
+    assert "web/app/orders/order.service.ts:9" in issue["request"]
+    assert "blind_spots" in data

@@ -14,7 +14,7 @@ from codemind.mcp.server import _TOOLS, create_server
 EXPECTED_TOOLS = {
     "get_connections", "impact_analysis", "find_components", "find_for_task",
     "get_pattern", "record_decision", "get_decisions", "trace_request",
-    "enrich_node", "index_file", "add_component", "view_graph",
+    "enrich_node", "index_file", "add_component", "view_graph", "find_issues",
 }
 
 
@@ -62,7 +62,8 @@ class TestToolList:
             types.ListToolsRequest(method="tools/list")
         ))
         assert {t.name for t in result.root.tools} == {
-            "get_connections", "impact_analysis", "trace_request", "find_components", "view_graph"}
+            "get_connections", "impact_analysis", "trace_request", "find_components", "find_issues",
+            "view_graph"}
 
     def test_all_tools_on_request(self, graph: CodeGraph, codemind_dir: Path, monkeypatch) -> None:
         monkeypatch.setenv("CODEMIND_ALL_TOOLS", "1")
@@ -76,9 +77,15 @@ class TestToolList:
         """They are sent to the model on every turn of every session, used or not."""
         import json
 
-        size = sum(len(json.dumps({"name": t.name, "description": t.description,
-                                   "inputSchema": t.inputSchema})) for t in _TOOLS)
-        assert size < 5000, f"tool definitions grew to {size} characters"
+        from codemind.mcp.server import LISTED_TOOLS
+
+        def size(tools):
+            return sum(len(json.dumps({"name": t.name, "description": t.description,
+                                       "inputSchema": t.inputSchema})) for t in tools)
+
+        listed = size([t for t in _TOOLS if t.name in LISTED_TOOLS])
+        assert listed < 3000, f"the tools offered by default grew to {listed} characters"
+        assert size(_TOOLS) < 5500, "all tools together (CODEMIND_ALL_TOOLS=1) grew too large"
 
     def test_every_tool_has_a_description_and_object_schema(self) -> None:
         for tool in _TOOLS:

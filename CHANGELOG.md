@@ -18,9 +18,19 @@ All notable changes to CodeMind are documented here.
 - Routes and calls in `graph.json` now record their line numbers and HTTP methods
   (`route_details`, `call_details`, and `evidence` on each frontend-to-backend link).
 
+- **`codemind issues`: problems with a location and a suggested fix.** Frontend calls no backend
+  route serves (with "did you mean"), HTTP method mismatches, two handlers for one route, circular
+  injection, controllers using repositories directly, controllers no frontend code calls. Findings
+  that depend on code CodeMind could not read are marked "check" and say why. Also an Issues panel
+  on the graph page with a "Copy fix request" button, and a `find_issues` tool for assistants.
+- **Better reading of real projects:** controllers that inherit their handlers from a generic parent
+  or an interface (`RoleResource extends CrudResource<Role>`); Java classes that extend or implement
+  generic types (`extends Base<T>` was recorded with no parent); `http.request('POST', url)`; query
+  strings appended to a URL.
+
 ### Changed
-- **Five tools are offered to AI assistants by default** instead of twelve: `get_connections`,
-  `impact_analysis`, `trace_request`, `find_components` and `view_graph`. Across three
+- **Six tools are offered to AI assistants by default** instead of twelve: `get_connections`,
+  `impact_analysis`, `trace_request`, `find_components`, `find_issues` and `view_graph`. Across three
   benchmarks Claude Code used only the first three, and every tool offered costs context on each
   turn. The others still work; `CODEMIND_ALL_TOOLS=1` offers them again. The plugin's
   file-indexing skill is removed with them.

@@ -88,6 +88,7 @@ ARGUMENTS = {
     "enrich_node": {"component": "DeptService", "notes": "owns departments"},
     "index_file": {"path": "lib/a.dart"},
     "view_graph": {"component": "DeptService"},
+    "find_issues": {},
     "add_component": {"name": "AuthService", "node_type": "service",
                       "file": "lib/auth.dart", "language": "dart"},
 }

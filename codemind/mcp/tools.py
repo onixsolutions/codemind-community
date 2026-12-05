@@ -734,3 +734,25 @@ def tool_view_graph(graph: CodeGraph, codemind_dir: Path, component: str = "",
         file=str(out), component=focus or None, opened=opened,
         message=f"{note}The graph page is at {out}. {where} It is one local file; nothing is sent anywhere.",
     )
+
+
+def tool_find_issues(graph: CodeGraph, component: str = "") -> ToolResult:
+    """Problems in the graph, optionally only those involving one component."""
+    from codemind.analysis.issues import blind_spots, find_issues
+
+    found = find_issues(graph)
+    if component:
+        node = graph.resolve(component)
+        if node is None:
+            return _failed("not_found", f"Component `{component}` not found in the graph.", query=component)
+        found = [i for i in found if node.id in i.components]
+    lines = [f"## {len(found)} issue(s)" + (f" involving `{component}`" if component else "")]
+    for i in found[:60]:
+        where = ", ".join(
+            f"`{loc['file']}:{loc['line']}`" if loc.get("line") else f"`{loc['file']}`" for loc in i.locations[:2])
+        sure = "" if i.confidence == "high" else " (check)"
+        lines.append(f"- **{i.severity}**{sure}: {i.title}. {where}. Fix: {i.fix}")
+    return _ok(
+        "\n".join(lines),
+        issues=[i.to_dict() for i in found[:60]], total=len(found), blind_spots=blind_spots(graph),
+    )

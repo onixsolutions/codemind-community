@@ -87,6 +87,14 @@ aside .ev code { word-break: break-all; }
 aside button.act { font: inherit; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); color: var(--text); cursor: pointer; margin: 8px 6px 0 0; }
 aside .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+header button.issues-btn { border-radius: 6px; }
+header button.issues-btn.has { border-color: var(--accent); color: var(--accent); }
+.sev { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 3px; color: #fff; margin-right: 6px; }
+.sev.error { background: #b91c1c; } .sev.warning { background: #b45309; } .sev.info { background: #6b7280; }
+.sure { font-size: 11px; color: var(--muted); margin-left: 4px; }
+aside li.issue { display: block; }
+aside .fix { background: var(--hover); border-radius: 6px; padding: 8px; margin: 8px 0; }
+.node .flag { fill: var(--accent); }
 @media (max-width: 760px) {
   html, body { overflow: auto; height: auto; }
   body { display: block; }
@@ -102,6 +110,7 @@ aside .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
   <h1 id="title">CodeMind graph</h1>
   <span class="stats" id="stats"></span>
   <div class="seg"><button id="btnOverview" class="on">Overview</button><button id="btnFocus">Component</button></div>
+  <button id="btnIssues" class="issues-btn">Issues</button>
   <input type="search" id="search" placeholder="Find a component…" list="names" autocomplete="off">
   <datalist id="names"></datalist>
   <div class="controls" id="controls"></div>
@@ -127,6 +136,10 @@ const DATA = /*__CODEMIND_DATA__*/null;
   for (const e of E) { out[e.s].push(e); inc[e.t].push(e); }
   const degree = N.map((_, i) => out[i].length + inc[i].length);
   const kindName = k => kinds[k].replace("_", "-");
+  const ISS = DATA.issues || [];
+  const nodeIssues = N.map(() => []);
+  ISS.forEach((iss, k) => iss.nodes.forEach(i => nodeIssues[i].push(k)));
+  const serious = i => nodeIssues[i].some(k => ISS[k].severity !== "info");
 
   const ROLES = [
     ["ui", "UI components"], ["fe", "Frontend services"], ["ctl", "Controllers"], ["svc", "Services"],
@@ -182,13 +195,20 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const i = state.focus != null ? state.focus : (state.sel && state.sel.node != null ? state.sel.node : degree.indexOf(Math.max(...degree)));
     go(i);
   };
+  const btnIssues = document.getElementById("btnIssues");
+  const seriousCount = ISS.filter(x => x.severity !== "info").length;
+  btnIssues.textContent = `Issues (${seriousCount})`;
+  btnIssues.classList.toggle("has", seriousCount > 0);
+  btnIssues.title = `${ISS.length} finding(s), ${ISS.length - seriousCount} informational`;
+  btnIssues.onclick = () => { state.sel = null; showIssues(false); refreshHighlight(); };
   document.getElementById("legend").innerHTML = ROLES.map(([r, l]) =>
     `<div><span class="dot" style="background:${color(r)}"></span>${l}</div>`).join("") +
     `<div style="margin-top:6px">Hover to light up links · click to keep · double-click to explore</div>`;
 
   // ── navigation through the URL, so Back and Forward work ─────────────────
   function setHash(h) { if (location.hash.slice(1) !== h) location.hash = h; else route(); }
-  function go(i) { setHash("c=" + encodeURIComponent(N[i].name) + "~" + i); }
+  let pendingIssue = null;
+  function go(i, issue) { pendingIssue = issue == null ? null : issue; setHash("c=" + encodeURIComponent(N[i].name) + "~" + i); }
   function route() {
     const h = decodeURIComponent(location.hash.slice(1));
     const m = h.match(/^c=(.*?)(?:~(\d+))?$/);
@@ -274,6 +294,11 @@ const DATA = /*__CODEMIND_DATA__*/null;
       if (target.group != null) return lightUp(...groupNeighbours(target.group));
       if (target.link != null) return lightUp(new Set([target.link.a, target.link.b]), new Set([target.link.key]));
       return lightUp(null, null);
+    }
+    if (target.issue != null) {
+      const nodes = new Set(ISS[target.issue].nodes), edges = new Set();
+      for (const i of nodes) for (const e of out[i]) if (nodes.has(e.t)) edges.add(String(e.i));
+      return lightUp(nodes, edges);
     }
     if (target.node != null) return lightUp(...neighboursOf(target.node));
     if (target.edge != null) { const e = E[target.edge]; return lightUp(new Set([e.s, e.t]), new Set([String(e.i)])); }
@@ -392,6 +417,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
     vp.textContent = "";
     markers();
     const [members, dist, capped] = neighbourhood(state.focus);
+    if (pendingIssue != null) {
+      for (const i of ISS[pendingIssue].nodes) if (!dist.has(i)) { dist.set(i, state.depth + 1); members.push(i); }
+    }
     const set = new Set(members);
     const cols = ROLES.map(([r, l]) => ({ r, l, items: members.filter(i => N[i].role === r) })).filter(c => c.items.length);
     const W = 200, H = 26, GAPX = 120, GAPY = 8, TOP = 34;
@@ -424,7 +452,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
       el("rect", { width: W, height: H, rx: 5, stroke: color(n.role) }, g);
       el("rect", { width: 4, height: H, rx: 2, fill: color(n.role), stroke: "none" }, g);
       const t = el("text", { x: 11, y: H / 2 + 4 }, g); t.textContent = n.name.length > 26 ? n.name.slice(0, 25) + "…" : n.name;
-      const tt = el("title", {}, g); tt.textContent = `${n.name} (${n.type})\n${n.file}\nClick to select, double-click to explore from here`;
+      if (serious(i)) el("circle", { class: "flag", cx: W - 9, cy: H / 2, r: 4 }, g);
+      const tt = el("title", {}, g); tt.textContent = `${n.name} (${n.type})\n${n.file}` +
+        (nodeIssues[i].length ? `\n${nodeIssues[i].length} issue(s), see the panel` : "") + `\nClick to select, double-click to explore from here`;
       g.addEventListener("click", () => { state.sel = { node: i }; showNode(i); refreshHighlight(); });
       g.addEventListener("dblclick", () => go(i));
       g.addEventListener("mouseenter", () => { hoverTarget = { node: i }; refreshHighlight(); });
@@ -436,8 +466,10 @@ const DATA = /*__CODEMIND_DATA__*/null;
     }
     notice(capped ? `Showing the nearest ${MAX} components only. Lower the depth or turn off some connection kinds.` :
       `${members.length} component${members.length === 1 ? "" : "s"} within ${state.depth} step${state.depth === 1 ? "" : "s"} of ${N[state.focus].name}. Hover to light up links, click a line to see why it exists.`);
+    if (pendingIssue != null) { state.sel = { issue: pendingIssue }; pendingIssue = null; }
     const sel = state.sel || { node: state.focus };
-    if (sel.edge != null) showEdge(sel.edge); else showNode(sel.node != null ? sel.node : state.focus);
+    if (sel.issue != null) showIssue(sel.issue);
+    else if (sel.edge != null) showEdge(sel.edge); else showNode(sel.node != null ? sel.node : state.focus);
     refreshHighlight();
   }
 
@@ -460,10 +492,15 @@ const DATA = /*__CODEMIND_DATA__*/null;
   function panelIntro() {
     const top = N.map(n => n.i).sort((a, b) => degree[b] - degree[a]).slice(0, 15);
     panel.innerHTML = `<h2>${esc(DATA.project || "Project")}</h2><div class="meta">Scanned ${esc(DATA.scanned_at || "")}. Page made ${esc(DATA.generated_at)}.</div>` +
+      (seriousCount ? `<h3>Issues (${seriousCount})</h3><ul>${ISS.map((_, k) => k).filter(k => ISS[k].severity !== "info").slice(0, 8).map(issueRow).join("")}</ul>` +
+        (seriousCount > 8 ? `<button class="act" id="allIssues">All issues</button>` : "") : "") +
       `<h3>Most connected components</h3><ul>${top.map(i => item(i, degree[i] + " links")).join("")}</ul>` +
       `<h3>How to use</h3><div class="meta">Hover a circle or line to light up what it connects to. Click to keep it lit and see details. Search for a component to see everything around it. Scroll to zoom, drag to move, Back to return.</div>` +
       `<h3>About this page</h3><div class="meta">Drawn from .codemind/graph.json on this computer. Nothing is sent anywhere.</div>`;
     wire();
+    wireIssues();
+    const all = document.getElementById("allIssues");
+    if (all) all.onclick = () => showIssues(false);
   }
   function showGroup(g) {
     const m = g.members.slice().sort((a, b) => degree[b] - degree[a]);
@@ -513,6 +550,46 @@ const DATA = /*__CODEMIND_DATA__*/null;
         `</div>`;
     }).join("");
   }
+  const sevLabel = s => `<span class="sev ${s}">${s}</span>`;
+  function issueRow(k) {
+    const x = ISS[k];
+    return `<li class="issue" data-issue="${k}">${sevLabel(x.severity)}${esc(x.title)}` +
+      (x.confidence === "high" ? "" : `<span class="sure">check</span>`) + `</li>`;
+  }
+  function wireIssues() {
+    panel.querySelectorAll("li[data-issue]").forEach(li => li.onclick = () => {
+      const k = +li.dataset.issue; go(ISS[k].nodes[0], k);
+    });
+  }
+  function showIssues(all) {
+    const rows = ISS.map((_, k) => k).filter(k => all || ISS[k].severity !== "info");
+    const bs = DATA.blind_spots || {};
+    const blind = (bs.calls_not_fully_read || []).length + (bs.controllers_without_readable_routes || []).length;
+    panel.innerHTML = `<h2>Issues</h2><div class="meta">${rows.length} shown of ${ISS.length}. Click one to see it on the graph with a suggested fix.</div>` +
+      (rows.length ? `<ul>${rows.map(issueRow).join("")}</ul>` : `<div class="hint">No problems found.</div>`) +
+      (!all && ISS.length > rows.length ? `<button class="act" id="showInfo">Show ${ISS.length - rows.length} informational</button>` : "") +
+      `<h3>How sure is this?</h3><div class="meta">CodeMind reads the code without running it. "check" means the finding depends on something it could not read; confirm before changing code.` +
+      (blind ? ` It could not fully read ${(bs.calls_not_fully_read || []).length} frontend call(s) and the routes of ${(bs.controllers_without_readable_routes || []).length} controller(s), so a clean list is not proof.` : "") + `</div>`;
+    wireIssues();
+    const more = document.getElementById("showInfo");
+    if (more) more.onclick = () => showIssues(true);
+  }
+  function showIssue(k) {
+    const x = ISS[k];
+    panel.innerHTML = `<h2>${esc(x.title)}</h2><div>${sevLabel(x.severity)}<span class="sure">${x.confidence === "high" ? "confident" : "check: depends on code CodeMind could not read"}</span></div>` +
+      `<p>${esc(x.detail)}</p>` +
+      `<h3>Where</h3>` + x.locations.map(l => {
+        const where = l.line ? `${l.file}:${l.line}` : l.file;
+        return `<div class="ev"><b>${esc(l.component)}</b><div class="meta">${esc(where)}</div><button class="act" data-copy="${esc(where)}">Copy location</button></div>`;
+      }).join("") +
+      `<h3>Suggested fix</h3><div class="fix">${esc(x.fix)}</div>` +
+      `<button class="act" data-copy="${esc(x.request)}">Copy fix request</button>` +
+      `<div class="hint">Paste the fix request into Claude Code (or any assistant) to make the change, then run <code>codemind scan</code> and reload this page.</div>` +
+      x.nodes.map(i => `<button class="act" data-go="${i}">Explore ${esc(N[i].name)}</button>`).join("") +
+      `<button class="act" id="backToIssues">All issues</button>`;
+    wire();
+    document.getElementById("backToIssues").onclick = () => { state.sel = null; showIssues(false); refreshHighlight(); };
+  }
   function showEdge(ei) {
     const e = E[ei];
     panel.innerHTML = `<h2>${esc(N[e.s].name)} → ${esc(N[e.t].name)}</h2><div class="meta">${kindName(e.k)}</div>` +
@@ -534,6 +611,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       return rows.length ? `<h3>${label} (${rows.length})</h3><ul>${rows.slice(0, 200).map(([j, r]) => item(j, r.kinds.join(", "), r.first)).join("")}</ul>` : "";
     };
     panel.innerHTML = `<h2>${esc(n.name)}</h2><div class="meta">${esc(n.type)} · ${esc(n.lang)}<br><code>${esc(n.file)}</code></div>` +
+      (nodeIssues[i].length ? `<h3>Issues (${nodeIssues[i].length})</h3><ul>${nodeIssues[i].map(issueRow).join("")}</ul>` : "") +
       (i !== state.focus ? `<button class="act" data-go="${i}">Explore from here</button>` : "") +
       `<button class="act" data-copy="${esc(n.file)}">Copy path</button>` +
       (n.extra.notes ? `<h3>Notes</h3><div>${esc(n.extra.notes)}</div>` : "") +
@@ -543,6 +621,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       (n.methods && n.methods.length ? `<h3>Methods (${n.methods.length})</h3><div class="meta">${n.methods.map(esc).join(", ")}</div>` : "") +
       `<div class="hint">Click a row to see why the link exists.</div>`;
     wire();
+    wireIssues();
   }
 
   function draw(refit) { state.view === "overview" ? overview(refit) : focusView(refit); }

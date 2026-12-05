@@ -623,6 +623,12 @@ def enrich_graph_with_routes(graph: CodeGraph, project_root: Path) -> int:
             continue
 
         routes = extract_routes_from_source(source, node.id, node.language)
+        if node.language == "java":
+            prefix = extract_spring_class_prefix(strip_java_comments(source))
+            if prefix:
+                if node.metadata is None:
+                    node.metadata = {}
+                node.metadata["route_prefix"] = _normalise(prefix)
         if routes:
             if node.metadata is None:
                 node.metadata = {}
@@ -637,5 +643,75 @@ def enrich_graph_with_routes(graph: CodeGraph, project_root: Path) -> int:
             node.metadata["route_details"] = _details(routes)
             count += len(routes)
 
+    count += _inherit_parent_handlers(graph, project_root)
     count += enrich_graph_with_openapi_routes(graph, project_root)
     return count
+
+
+def _inherit_parent_handlers(graph: CodeGraph, project_root: Path) -> int:
+    """Controllers that declare a base path and inherit their handlers from parents or interfaces.
+
+    ``@RequestMapping("/api/roles") class RoleResource extends CrudResourceBase<Role>``, where the
+    base class (or an interface it implements) declares ``@GetMapping("/{id}")``, serves
+    ``/api/roles/{id}``. Ancestors without a base path of their own are followed up to four
+    levels; each child gets their handlers under its own base path.
+    """
+    by_name: dict[str, list] = {}
+    for n in graph.nodes.values():
+        by_name.setdefault(n.name, []).append(n)
+    handler_cache: dict[str, list[dict]] = {}
+
+    def handlers_of(ancestor) -> list[dict]:  # noqa: ANN001
+        if ancestor.id in handler_cache:
+            return handler_cache[ancestor.id]
+        meta = ancestor.metadata or {}
+        found = list(meta.get("route_details", []))
+        if not found and ancestor.file:
+            try:
+                src = (project_root / ancestor.file).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                src = ""
+            if "Mapping" in src:
+                found = _details(extract_routes_from_source(src, ancestor.id, ancestor.language))
+        handler_cache[ancestor.id] = found
+        return found
+
+    def resolve(name: str, language: str):  # noqa: ANN202
+        hits = [p for p in by_name.get(name.split("<")[0].split(".")[-1], []) if p.language == language]
+        return hits[0] if len(hits) == 1 else None
+
+    added = 0
+    for node in graph.nodes.values():
+        meta = node.metadata or {}
+        prefix = meta.get("route_prefix")
+        if not prefix or node.language != "java":
+            continue
+        seen = {node.id}
+        frontier = [node]
+        inherited: list[tuple[dict, str]] = []
+        for _depth in range(4):
+            parents = []
+            for current in frontier:
+                for name in [current.superclass, *(current.interfaces or [])]:
+                    parent = resolve(name, node.language) if name else None
+                    if parent is None or parent.id in seen:
+                        continue
+                    seen.add(parent.id)
+                    if (parent.metadata or {}).get("route_prefix"):
+                        continue  # a controller of its own, with its own base path
+                    parents.append(parent)
+                    inherited.extend((d, parent.name) for d in handlers_of(parent))
+            frontier = parents
+        if not inherited:
+            continue
+        details = list(meta.get("route_details", []))
+        routes = list(meta.get("routes", []))
+        for d, owner in inherited:
+            path = _join_paths(prefix, d["path"]) if d["path"] != "/" else prefix
+            if path not in routes:
+                routes.append(path)
+                added += 1
+            details.append({**d, "path": path, "inherited_from": owner})
+        node.metadata["routes"] = routes
+        node.metadata["route_details"] = details
+    return added

@@ -189,13 +189,28 @@ def _package(root, src: bytes) -> str:
     return ""
 
 
+def _type_name(node, src: bytes) -> str:
+    """The simple name of a type: ``Base`` for ``Base``, ``Base<T>`` and ``pkg.Base<T>``."""
+    if node.type == "type_identifier":
+        return _text(node, src)
+    if node.type == "generic_type":
+        for c in node.children:
+            if c.type in ("type_identifier", "scoped_type_identifier"):
+                return _type_name(c, src)
+    if node.type == "scoped_type_identifier":
+        ids = [c for c in node.children if c.type == "type_identifier"]
+        return _text(ids[-1], src) if ids else ""
+    return ""
+
+
 def _superclass(node, src: bytes) -> str:
     sc = node.child_by_field_name("superclass")
     if not sc:
         return ""
     for c in sc.children:
-        if c.type == "type_identifier":
-            return _text(c, src)
+        name = _type_name(c, src)
+        if name:
+            return name
     return ""
 
 
@@ -207,10 +222,13 @@ def _interfaces(node, src: bytes) -> list[str]:
     for c in ifaces.children:
         if c.type == "type_list":
             for t in c.children:
-                if t.type == "type_identifier":
-                    result.append(_text(t, src))
-        elif c.type == "type_identifier":
-            result.append(_text(c, src))
+                name = _type_name(t, src)
+                if name:
+                    result.append(name)
+        else:
+            name = _type_name(c, src)
+            if name:
+                result.append(name)
     return result
 
 

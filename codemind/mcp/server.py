@@ -44,6 +44,7 @@ from codemind.mcp.tools import (
     tool_enrich_node,
     tool_find_components,
     tool_find_for_task,
+    tool_find_issues,
     tool_get_connections,
     tool_get_decisions,
     tool_get_pattern,
@@ -146,6 +147,12 @@ _TOOLS: list[Tool] = [
         {"path": _text("File path, absolute or relative to the project.")}, ["path"],
     ),
     _tool(
+        "find_issues",
+        "Problems in the code structure (calls to missing routes, HTTP method mismatches, duplicate "
+        "routes, circular injection), each with file:line and a suggested fix.",
+        {"component": _text("Optional: only issues involving this component.")}, [],
+    ),
+    _tool(
         "view_graph",
         "Open an interactive picture of the graph in the user's browser (a local file). "
         "Only when the user asks to see the graph.",
@@ -174,7 +181,8 @@ _TOOLS: list[Tool] = [
 # Claude Code using only get_connections, impact_analysis and trace_request; every listed tool
 # costs context on each turn, so the rest are hidden. They still answer if called, and
 # CODEMIND_ALL_TOOLS=1 lists them again.
-LISTED_TOOLS = ("get_connections", "impact_analysis", "trace_request", "find_components", "view_graph")
+LISTED_TOOLS = ("get_connections", "impact_analysis", "trace_request", "find_components",
+                "find_issues", "view_graph")
 
 
 def listed_tools() -> list[Tool]:
@@ -280,6 +288,8 @@ def create_server(
                 )
             elif name == "index_file":
                 text = tool_index_file(graph, codemind_dir, arguments.get("path", ""))
+            elif name == "find_issues":
+                text = tool_find_issues(graph, arguments.get("component", ""))
             elif name == "view_graph":
                 text = tool_view_graph(graph, codemind_dir, arguments.get("component", ""))
             elif name == "add_component":

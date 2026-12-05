@@ -371,13 +371,18 @@ def _first_argument(source: str, start: int) -> str:
 
 def _finish_path(value: str) -> str | None:
     """Turn an evaluated expression into a stored path, or None if it says nothing useful."""
+    value = value.strip()
     value = _url_path(value.replace(_BASE, "{*}", 1) if value.startswith(_BASE) else value)
+    value = value.replace(_BASE, "{*}")  # an unknown part anywhere else is just unknown
     if value.startswith("{*}") and not value.startswith("{*}/"):
         value = "/" + value[3:]          # ${base}api/users → /api/users
     if not value.startswith(("/", "{*}/")):
         value = "/" + value
     path = _normalise_path(value)
-    literal = [s for s in path.split("/") if s and s != "{*}"]
+    segments = [s for s in path.split("/") if s]
+    if any("{*}" in s and s != "{*}" for s in segments) or any(" " in s for s in segments):
+        return None  # text glued to a variable ("stop{*}"): the URL was not really read
+    literal = [s for s in segments if s != "{*}"]
     return path if literal else None
 
 
@@ -420,6 +425,13 @@ def _extract_angular_calls_general(
     calls: list[ApiCall] = []
     for m in call_sites:
         argument = _first_argument(source, m.end())
+        method = m.group(1).upper()
+        if method == "REQUEST":
+            # http.request('POST', url, ...): the method comes first, the URL second.
+            verb = re.fullmatch(r"\s*[`'\"](\w+)[`'\"]\s*", argument)
+            rest = source[m.end() + len(argument) + 1:]
+            argument = _first_argument(source, m.end() + len(argument) + 1) if rest else ""
+            method = verb.group(1).upper() if verb else "*"
         if not argument.strip():
             continue
         bare = argument.strip()
@@ -436,7 +448,7 @@ def _extract_angular_calls_general(
             continue
         path = _finish_path(value)
         if path:
-            calls.append(ApiCall(node_id=node_id, method=m.group(1).upper(), path=path,
+            calls.append(ApiCall(node_id=node_id, method=method, path=path,
                                  raw=argument.strip()[:120],
                                  line=source.count("\n", 0, m.start()) + 1))
     return calls
@@ -484,6 +496,21 @@ def _extract_react_calls(source: str, node_id: str) -> list[ApiCall]:
         if _is_api_path(raw):
             calls.append(ApiCall(node_id=node_id, method="GET", path=_normalise_path(raw), raw=raw))
     return calls
+
+
+def _trim_query_suffix(path: str) -> str:
+    """``/pipelines/{*}/stop{*}``: an unknown glued to the end is a query string; drop it."""
+    path = path.replace(_BASE, "{*}").strip()
+    head, _, last = path.rpartition("/")
+    if last.endswith("{*}") and last != "{*}":
+        last = last.replace("{*}", "")
+        path = f"{head}/{last}" if last else (head or "/")
+    return path
+
+
+def _garbled(path: str) -> bool:
+    """Text glued to a variable ("stop{*}") or a space: the URL was not really read."""
+    return any(("{*}" in s and s != "{*}") or " " in s for s in path.split("/"))
 
 
 def _has_literal_segment(path: str) -> bool:
@@ -877,7 +904,10 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
         calls.extend(_read_imported_gql_calls(source, src_path, node.id))
 
         # A path with no literal segment ("/{*}") says nothing and would match everything.
-        calls = [c for c in calls if c.path.startswith("gql:") or _has_literal_segment(c.path)]
+        for c in calls:
+            c.path = _trim_query_suffix(c.path)
+        calls = [c for c in calls if c.path.startswith("gql:") or (
+            _has_literal_segment(c.path) and not _garbled(c.path))]
         # Keep the most specific form of each call. When the base URL is known for one reading
         # ("/api/v1/auth/account/search") a reading without it ("/search") adds only a vaguer
         # duplicate that can match unrelated routes.

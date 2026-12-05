@@ -984,6 +984,60 @@ def _print_json(data: dict) -> None:
 
 
 @app.command()
+def issues(
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
+    as_json: bool = typer.Option(False, "--json", help="Print the issues as JSON"),
+    show_all: bool = typer.Option(False, "--all", help="Include informational findings"),
+) -> None:
+    """Find problems in the graph, each with its location and a suggested fix.
+
+    Frontend calls no backend route serves, HTTP method mismatches, two handlers for one
+    route, circular injection, controllers using repositories directly, controllers no
+    frontend code calls. Findings CodeMind cannot be sure of are marked "check".
+
+    Examples:
+
+      codemind issues
+
+      codemind issues --all
+
+      codemind issues --json
+    """
+    from codemind.analysis.issues import KINDS, blind_spots, find_issues
+    from codemind.graph.store import GraphStore
+
+    project = _get_project(path)
+    graph = GraphStore().load(project.codemind_dir)
+    if graph is None:
+        console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
+        raise typer.Exit(1)
+    found = find_issues(graph)
+    if as_json:
+        _print_json({"ok": True, "issues": [i.to_dict() for i in found], "blind_spots": blind_spots(graph)})
+        raise typer.Exit(0)
+    shown = [i for i in found if show_all or i.severity != "info"]
+    console.print()
+    if not shown:
+        console.print(f"  [green]✓[/green] No problems found ({len(found)} informational; see --all).")
+    style = {"error": "red", "warning": "yellow", "info": "cyan"}
+    for i in shown:
+        sure = "" if i.confidence == "high" else " [dim](check)[/dim]"
+        console.print(f"  [{style[i.severity]}]{i.severity}[/{style[i.severity]}]{sure} {i.title}")
+        for loc in i.locations[:2]:
+            where = f"{loc['file']}:{loc['line']}" if loc.get("line") else loc["file"]
+            console.print(f"      [dim]{where}[/dim]")
+        console.print(f"      fix: {i.fix}")
+        console.print()
+    hidden = len(found) - len(shown)
+    counts = ", ".join(f"{sum(1 for i in found if i.kind == k)} {v.lower()}" for k, v in KINDS.items()
+                       if any(i.kind == k for i in found))
+    console.print(f"  [dim]{len(found)} finding(s)" + (f": {counts}." if counts else ".") +
+                  (f" {hidden} informational hidden; --all shows them." if hidden else "") + "[/dim]")
+    console.print("  [dim]`codemind view` shows them on the graph, with a fix request to copy.[/dim]")
+    console.print()
+
+
+@app.command()
 def view(
     component: str | None = typer.Argument(None, help="Start on this component instead of the overview"),
     path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),

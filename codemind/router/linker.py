@@ -94,6 +94,11 @@ def _evidence(graph: CodeGraph, caller, target_id: str, call_path: str, match) -
     if routes:  # only the best-matching route, as for the link itself
         best = max(match_strength(call_path, r["path"]) for r in routes)
         routes = [r for r in routes if match_strength(call_path, r["path"]) == best]
+        # Among equals, a route of the same length is the one the call means:
+        # "/orders" is "/orders", not "/orders/{id}".
+        segs = len([s for s in call_path.strip("/").split("/") if s])
+        same = [r for r in routes if len([s for s in r["path"].strip("/").split("/") if s]) == segs]
+        routes = same or routes
     return [{
         "call": call_path, "call_method": call.get("method", "*"),
         "call_line": call.get("line", 0), "code": call.get("code", ""),

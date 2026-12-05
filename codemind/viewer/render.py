@@ -146,6 +146,18 @@ def build_view_data(graph: CodeGraph) -> dict:
             elif e.kind == "calls" and meta.get("method"):
                 evidence[str(len(edge_rows) - 1)] = {"via": "", "method": meta["method"], "items": []}
 
+    from codemind.analysis.issues import blind_spots, find_issues
+
+    issues = []
+    for issue in find_issues(graph):
+        refs = [index[c] for c in issue.components if c in index]
+        if not refs:
+            continue
+        issues.append({
+            "kind": issue.kind, "severity": issue.severity, "confidence": issue.confidence,
+            "title": issue.title, "detail": issue.detail, "fix": issue.fix,
+            "locations": issue.locations, "nodes": refs, "request": issue.fix_request(),
+        })
     keys = [k for k, _ in sorted(group_ids.items(), key=lambda kv: kv[1])]
     groups = [{"key": k, "label": lab} for k, lab in zip(keys, _labels(keys))]
     return {
@@ -156,6 +168,8 @@ def build_view_data(graph: CodeGraph) -> dict:
         "nodes": node_rows,
         "edges": edge_rows,
         "evidence": evidence,
+        "issues": issues,
+        "blind_spots": blind_spots(graph),
         "groups": groups,
         "stats": {
             "nodes": len(nodes),
