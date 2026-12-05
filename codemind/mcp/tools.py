@@ -1,4 +1,4 @@
-"""MCP tool implementations — eleven precise structural queries.
+"""MCP tool implementations — twelve tools.
 
 Each function takes the in-memory CodeGraph and tool arguments, then
 returns a plain string (markdown) for the AI to consume.
@@ -695,3 +695,33 @@ def tool_get_pattern(graph: CodeGraph) -> ToolResult:
             "or `codemind scan` has not been run.",
         )
     return _ok(gq.format_pattern(pattern), **gq.pattern_to_dict(pattern))
+
+
+def tool_view_graph(graph: CodeGraph, codemind_dir: Path, component: str = "",
+                    open_browser: bool = True) -> ToolResult:
+    """Write the interactive graph page and open it in the user's browser."""
+    from codemind.viewer import write_view
+
+    focus = ""
+    note = ""
+    if component:
+        node = graph.resolve(component)
+        if node is None:
+            note = f"`{component}` is not in the graph, so the page opens on the overview. "
+        else:
+            focus = node.name
+    out = write_view(graph, codemind_dir / "graph.html", focus or None)
+    opened = False
+    if open_browser:
+        import webbrowser
+
+        try:
+            opened = webbrowser.open(out.as_uri())
+        except Exception:  # noqa: BLE001 - no browser is not an error
+            opened = False
+    where = "Opened it in the browser." if opened else "Open it in a browser."
+    return _ok(
+        f"{note}Graph page written to `{out}`. {where}",
+        file=str(out), component=focus or None, opened=opened,
+        message=f"{note}The graph page is at {out}. {where} It is one local file; nothing is sent anywhere.",
+    )

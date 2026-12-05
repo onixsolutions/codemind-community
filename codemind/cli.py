@@ -983,6 +983,50 @@ def _print_json(data: dict) -> None:
     sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
+@app.command()
+def view(
+    component: str | None = typer.Argument(None, help="Start on this component instead of the overview"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Where to write the page"),
+    no_open: bool = typer.Option(False, "--no-open", help="Write the page without opening it"),
+) -> None:
+    """Open an interactive picture of the graph in your browser.
+
+    Writes one self-contained HTML file (default .codemind/graph.html). It needs no internet
+    connection and sends nothing anywhere.
+
+    Examples:
+
+      codemind view
+
+      codemind view OfferController
+
+      codemind view --output docs/architecture.html --no-open
+    """
+    import webbrowser
+
+    from codemind.graph.store import GraphStore
+    from codemind.viewer import write_view
+
+    project = _get_project(path)
+    graph = GraphStore().load(project.codemind_dir)
+    if graph is None:
+        console.print(
+            "[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first."
+        )
+        raise typer.Exit(1)
+    if component and graph.resolve(component) is None:
+        console.print(f"  [yellow]○[/yellow]  `{component}` is not in the graph; opening the overview.")
+        component = None
+    elif component:
+        component = graph.resolve(component).name
+
+    out = write_view(graph, (output or project.codemind_dir / "graph.html").resolve(), component)
+    console.print(f"  [green]✓[/green] Graph page written: [cyan]{out}[/cyan]")
+    if not no_open:
+        webbrowser.open(out.as_uri())
+
+
 # ══════════════════════════════════════
 # SERVE COMMAND
 # ══════════════════════════════════════

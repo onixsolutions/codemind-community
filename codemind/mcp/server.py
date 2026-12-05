@@ -1,4 +1,4 @@
-"""MCP server — exposes eleven CodeMind tools over the MCP protocol.
+"""MCP server — exposes twelve CodeMind tools over the MCP protocol.
 
 The server is started by ``codemind serve`` (or ``codemind serve --watch``).
 It communicates over stdio so any MCP-compatible host (Claude Code, Cursor,
@@ -51,6 +51,7 @@ from codemind.mcp.tools import (
     tool_index_file,
     tool_record_decision,
     tool_trace_request,
+    tool_view_graph,
 )
 
 logger = logging.getLogger(__name__)
@@ -143,6 +144,12 @@ _TOOLS: list[Tool] = [
         "Read a source file in a language CodeMind does not parse (Dart, Kotlin, Swift, Go, "
         "Ruby, Rust, C#, PHP) so you can index it: then call add_component once per class in it.",
         {"path": _text("File path, absolute or relative to the project.")}, ["path"],
+    ),
+    _tool(
+        "view_graph",
+        "Open an interactive picture of the graph in the user's browser (a local file). "
+        "Only when the user asks to see the graph.",
+        {"component": _text("Optional: start on this component.")}, [],
     ),
     _tool(
         "add_component",
@@ -258,6 +265,8 @@ def create_server(
                 )
             elif name == "index_file":
                 text = tool_index_file(graph, codemind_dir, arguments.get("path", ""))
+            elif name == "view_graph":
+                text = tool_view_graph(graph, codemind_dir, arguments.get("component", ""))
             elif name == "add_component":
                 text = tool_add_component(
                     graph,

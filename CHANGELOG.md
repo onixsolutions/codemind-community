@@ -2,6 +2,28 @@
 
 All notable changes to CodeMind are documented here.
 
+## Unreleased
+
+### Added
+- **A picture of your codebase: `codemind view`.** Opens an interactive page in the browser: an
+  overview of folders and how they connect, and for any component everything connected to it,
+  laid out from UI components on the left to entities on the right. One self-contained HTML file
+  (`.codemind/graph.html`); it needs no internet connection and sends nothing anywhere. In Claude
+  Code: `/codemind:view`, or ask to see the graph (new `view_graph` tool).
+
+### Fixed
+- **Wrong frontend-to-backend links**, found by looking at the graph page:
+  - A frontend service no longer inherits the calls of the services it imports (a service that
+    imported an auth service only for its headers was linked to the login controller).
+  - Route variables (`/set-quantity/{id}/{qty}`) no longer count as matching any two words.
+  - A call links only to its best-matching route, not also to every controller whose base path
+    is a prefix of it.
+  - A vague reading of a call (`/search`) is dropped when the full one is known.
+- **Missed links:**
+  - Angular URLs built by getters (`get usersPath() { return base + '/users'; }`).
+  - Spring routes written without a leading slash (`@GetMapping(path = "username/{name}")`).
+    Only `value` and `path` count as paths, not `produces` or `consumes`.
+
 ## 0.5.1 — 2026-12-02
 
 ### Changed

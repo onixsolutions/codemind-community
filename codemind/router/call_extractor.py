@@ -220,6 +220,9 @@ _WORD_CONST_RE = re.compile(
     r'^[ \t]*(?:export\s+)?const\s+([A-Z][A-Z0-9_]*)\s*(?::\s*string)?\s*=\s*[`"\']([\w\-./]+)[`"\']\s*;?\s*$',
     re.MULTILINE,
 )
+_GETTER_RE = re.compile(
+    r'\bget\s+(\w+)\s*\(\s*\)\s*(?::\s*[\w<>\[\]| ]+)?\s*\{\s*return\s+((?:`[^`]*`|[^;}`])+);?\s*\}'
+)
 _LOCAL_DECL_RE = r'\b(?:const|let|var)\s+%s\s*(?::\s*[\w<>\[\]]+)?\s*=\s*([^;]+);'
 _EXPR_PART_RE = re.compile(r'`[^`]*`|"[^"]*"|\'[^\']*\'|[^+`"\']+')
 _QUOTED_RE = re.compile(r'`([^`]*)`|"([^"]*)"|\'([^\']*)\'')
@@ -291,6 +294,8 @@ def _eval_url_expr(expr: str, fields: dict[str, str], env: dict[str, str]) -> st
     pieces: list[str] = []
     for part in _EXPR_PART_RE.findall(expr):
         part = part.strip()
+        if part[:1] not in "`\"'":
+            part = part.strip("() \n\t")  # grouping parentheses are not names
         if not part:
             continue
         if part[0] == "`":
@@ -326,6 +331,11 @@ def _extract_url_fields(
         fields[m.group(1)] = m.group(2)
     for _ in range(2):  # a second pass resolves fields built from other fields
         for m in _FIELD_DECL_RE.finditer(source):
+            value = _eval_url_expr(m.group(2), fields, env)
+            if value and ("/" in value or value.startswith(_BASE)):
+                fields[m.group(1)] = value
+        # Getters used like fields: get usersPath() { return this.base + '/users'; }
+        for m in _GETTER_RE.finditer(source):
             value = _eval_url_expr(m.group(2), fields, env)
             if value and ("/" in value or value.startswith(_BASE)):
                 fields[m.group(1)] = value
@@ -863,6 +873,14 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
 
         # A path with no literal segment ("/{*}") says nothing and would match everything.
         calls = [c for c in calls if c.path.startswith("gql:") or _has_literal_segment(c.path)]
+        # Keep the most specific form of each call. When the base URL is known for one reading
+        # ("/api/v1/auth/account/search") a reading without it ("/search") adds only a vaguer
+        # duplicate that can match unrelated routes.
+        full = [c.path for c in calls]
+        calls = [c for c in calls if not any(
+            other != c.path and other.endswith(c.path) and other[: -len(c.path)].count("/") >= 1
+            for other in full
+        )]
 
         if calls:
             if node.metadata is None:

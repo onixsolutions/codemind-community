@@ -201,3 +201,13 @@ def _fresh_router_file_search():
     clear_cache()
     yield
     clear_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_browser(monkeypatch):
+    """`codemind view` and the view_graph tool open a browser; tests record the call instead."""
+    import webbrowser
+
+    opened: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", lambda url, *a, **k: opened.append(url) or True)
+    return opened

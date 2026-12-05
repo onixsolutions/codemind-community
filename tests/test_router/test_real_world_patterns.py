@@ -93,6 +93,34 @@ class TestFrontendUrlExpressions:
         }"""
         assert _paths(source) == []
 
+    def test_getters_returning_templates_and_parenthesised_sums(self) -> None:
+        source = """
+        export class DashboardService {
+          all() { return this.http.get(`${this.dashboardUrl}/summary`); }
+          kiosk(id: string) { return this.http.post(`${this.kioskPath}/${id}/data`, {}); }
+          private get baseUrl() { return '/backend'; }
+          private get dashboardUrl() { return `${this.baseUrl}/api/v3/dashboard`; }
+          private get kioskPath() {
+            return (
+              this.commons.basePath +
+              '/api/v3/dashboard/kiosk'
+            );
+          }
+        }"""
+        assert _paths(source) == ["/backend/api/v3/dashboard/summary", "/api/v3/dashboard/kiosk/{*}/data"]
+
+    def test_url_built_by_a_getter(self) -> None:
+        source = """
+        export class UserService {
+          private platformServicesCommons = inject(PlatformServicesCommons);
+          all() { return this.http.get(this.usersPath, { params }); }
+          one(id: string) { return this.http.get(`${this.usersPath}/user/${id}`); }
+          private get usersPath(): string {
+            return this.platformServicesCommons.apiBasePath + '/users';
+          }
+        }"""
+        assert _paths(source) == ["/users", "/users/user/{*}"]
+
     def test_url_in_a_local_variable_built_from_a_constant(self) -> None:
         source = """
         const URL_ITEMS = 'persons';
@@ -176,6 +204,22 @@ class TestBackendRoutes:
         routes = sorted({r.path for r in extract_routes_from_source(source, "n", "java")})
         assert routes == ["/api/admin/users", "/api/admin/users/{*}"]
 
+    def test_paths_without_a_leading_slash_and_only_path_attributes(self) -> None:
+        source = '''
+        @RestController
+        @RequestMapping("/api/v2/users")
+        public class UserResource {
+            @GetMapping(path = "username/{username}", produces = MediaType.APPLICATION_JSON_VALUE)
+            public User byName(@PathVariable String username) { return null; }
+            @PutMapping(value = "{id}/mode", consumes = "application/json")
+            public void mode() {}
+            @PostMapping("service")
+            public void service() {}
+        }'''
+        routes = sorted({r.path for r in extract_routes_from_source(source, "n", "java")})
+        assert routes == ["/api/v2/users/service", "/api/v2/users/username/{*}",
+                          "/api/v2/users/{*}/mode"]
+
     def test_strip_java_comments_keeps_strings(self) -> None:
         stripped = strip_java_comments('String a = "http://x/y"; // gone\n/* gone too */ int b;')
         assert '"http://x/y"' in stripped and "gone" not in stripped
@@ -201,6 +245,7 @@ class TestPathMatching:
         ("/offers/{*}/redemptions", "/api/offers/status/{*}"),
         ("/templates/search", "/api/permissions/templates/{*}"),
         ("/api/owners", "/api/pets"),
+        ("/company/location", "/product/set-quantity/{*}/{*}"),  # route variables are not evidence
     ])
     def test_does_not_match(self, frontend: str, backend: str) -> None:
         assert not _paths_match(frontend, backend)
@@ -342,3 +387,83 @@ class TestUrlsPassedThroughTemplates:
         g = self._project(tmp_path)
         g.nodes["search-dropdown.component"].metadata.pop("http_url_from_caller")
         assert "frontend_callers_note" not in tool_get_connections(g, "CategoryEndpoint").data
+
+
+class TestNoBorrowedCalls:
+    """Found through the graph page: services linked to controllers they never call."""
+
+    def test_a_service_does_not_inherit_the_calls_of_a_service_it_imports(self, tmp_path: Path) -> None:
+        from codemind.router.linker import route_first_link
+
+        (tmp_path / "auth.service.ts").write_text("""
+            export class AuthService {
+              constructor(private http: HttpClient) {}
+              login() { return this.http.post('/api/auth/login', {}); }
+              headers() { return new HttpHeaders(); }
+            }""", encoding="utf-8")
+        (tmp_path / "dataset.service.ts").write_text("""
+            import { AuthService } from './auth.service';
+            export class DatasetService {
+              constructor(private http: HttpClient, private auth: AuthService) {}
+              all() { return this.http.get('/api/datasets', { headers: this.auth.headers() }); }
+            }""", encoding="utf-8")
+        g = CodeGraph.empty("p")
+        for node_id, name in (("auth.service", "AuthService"), ("dataset.service", "DatasetService")):
+            g.add_node(GraphNode(id=node_id, name=name, type="service", language="typescript",
+                                 package="", file=f"{node_id}.ts"))
+        g.add_node(GraphNode(id="c.AuthController", name="AuthController", type="controller",
+                             language="java", package="c", file="AuthController.java",
+                             metadata={"routes": ["/api/auth/login"]}))
+        g.add_node(GraphNode(id="c.DatasetController", name="DatasetController", type="controller",
+                             language="java", package="c", file="DatasetController.java",
+                             metadata={"routes": ["/api/datasets"]}))
+        enrich_graph_with_api_calls(g, tmp_path)
+        create_cross_layer_edges(g)
+        route_first_link(g, tmp_path)
+        links = {(e.source, e.target) for e in g.edges if e.kind == "cross_layer"}
+        assert links == {("auth.service", "c.AuthController"), ("dataset.service", "c.DatasetController")}
+
+    def test_a_vaguer_reading_of_a_known_call_is_dropped(self, tmp_path: Path) -> None:
+        (tmp_path / "environments").mkdir()
+        (tmp_path / "environments" / "environment.ts").write_text(
+            "export const environment = { api: { baseUrl: 'http://h:8080/api/v1' } };", encoding="utf-8")
+        (tmp_path / "account.service.ts").write_text("""
+            export class AccountService {
+              private url = environment.api.baseUrl + '/auth/account';
+              search() { return this.http.post(`${this.url}/search`, {}); }
+            }""", encoding="utf-8")
+        g = CodeGraph.empty("p")
+        g.add_node(GraphNode(id="account.service", name="AccountService", type="service",
+                             language="typescript", package="", file="account.service.ts"))
+        enrich_graph_with_api_calls(g, tmp_path)
+        calls = g.nodes["account.service"].metadata["api_calls"]
+        assert "/search" not in calls
+        assert any(c.endswith("/auth/account/search") for c in calls)
+
+
+def test_a_call_links_only_to_the_most_specific_route() -> None:
+    g = CodeGraph.empty("p")
+    g.add_node(GraphNode(id="c.ProductEndpoint", name="ProductEndpoint", type="controller", language="java",
+                         package="c", file="P.java", metadata={"routes": ["/product", "/product/create"]}))
+    g.add_node(GraphNode(id="c.CategoryEndpoint", name="CategoryEndpoint", type="controller",
+                         language="java", package="c", file="C.java",
+                         metadata={"routes": ["/product/category/search"]}))
+    g.add_node(GraphNode(id="w.CategoryService", name="CategoryService", type="service",
+                         language="typescript", package="", file="c.ts",
+                         metadata={"api_calls": ["/api/v1/product/category/search"]}))
+    create_cross_layer_edges(g)
+    links = {(e.source, e.target) for e in g.edges if e.kind == "cross_layer"}
+    assert links == {("w.CategoryService", "c.CategoryEndpoint")}
+
+
+def test_a_variable_in_the_call_prefers_a_variable_in_the_route() -> None:
+    g = CodeGraph.empty("p")
+    g.add_node(GraphNode(id="c.Dashboards", name="Dashboards", type="controller", language="java", package="c",
+                         file="D.java", metadata={"routes": ["/api/dashboard", "/api/dashboard/{*}"]}))
+    g.add_node(GraphNode(id="c.Widgets", name="Widgets", type="controller", language="java", package="c",
+                         file="W.java", metadata={"routes": ["/api/dashboard/widgets"]}))
+    g.add_node(GraphNode(id="w.DashboardService", name="DashboardService", type="service", language="typescript",
+                         package="", file="d.ts", metadata={"api_calls": ["/backend/api/dashboard/{*}"]}))
+    create_cross_layer_edges(g)
+    assert {(e.source, e.target) for e in g.edges if e.kind == "cross_layer"} == {
+        ("w.DashboardService", "c.Dashboards")}

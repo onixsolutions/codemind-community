@@ -66,7 +66,7 @@ class TestSkillsAndCommands:
 
     def test_the_main_skill_covers_every_query_tool(self) -> None:
         text = (PLUGIN / "skills" / "codemind-graph" / "SKILL.md").read_text(encoding="utf-8")
-        indexing = {"index_file", "add_component", "enrich_node"}
+        indexing = {"index_file", "add_component", "enrich_node", "view_graph"}
         assert all(name in text for name in TOOL_NAMES - indexing)
 
     @pytest.mark.parametrize("command", sorted(p.name for p in (PLUGIN / "commands").glob("*.md")))

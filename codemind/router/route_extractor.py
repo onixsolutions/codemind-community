@@ -101,12 +101,20 @@ def _spring_paths_from_args(args: str) -> list[str]:
     - Mixed attrs:      ``value="/api", produces="application/json"``
       (non-path strings are filtered out)
     """
-    paths = []
-    for s in re.findall(r'["\']([^"\']+)["\']', args or ""):
-        # Keep only strings that look like URL path segments
-        if s.startswith("/") or s.startswith("${") or s.startswith("#{"):
-            paths.append(s)
-    return paths
+    args = args or ""
+    paths: list[str] = []
+    # Named attributes: only value= and path= hold paths (produces=, consumes=, params= do not).
+    named = list(re.finditer(r'(\w+)\s*=\s*(\{[^}]*\}|"[^"]*"|\'[^\']*\'|[^,]+)', args))
+    for m in named:
+        if m.group(1) in ("value", "path"):
+            paths.extend(re.findall(r'["\']([^"\']*)["\']', m.group(2)))
+    # Positional strings: the annotation's default attribute, which is value.
+    positional = args
+    for m in reversed(named):
+        positional = positional[: m.start()] + positional[m.end():]
+    paths.extend(re.findall(r'["\']([^"\']*)["\']', positional))
+    # Spring accepts paths with or without a leading slash: "users" and "/users" are the same.
+    return [p if p.startswith(("/", "${", "#{")) else "/" + p for p in paths if p != ""]
 
 
 _JAVA_COMMENT_OR_STRING = re.compile(

@@ -1,4 +1,4 @@
-"""The MCP server lists all 11 tools and dispatches each one."""
+"""The MCP server lists all 12 tools and dispatches each one."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from codemind.mcp.server import _TOOLS, create_server
 EXPECTED_TOOLS = {
     "get_connections", "impact_analysis", "find_components", "find_for_task",
     "get_pattern", "record_decision", "get_decisions", "trace_request",
-    "enrich_node", "index_file", "add_component",
+    "enrich_node", "index_file", "add_component", "view_graph",
 }
 
 

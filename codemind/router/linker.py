@@ -64,6 +64,37 @@ def _paths_match(frontend_path: str, backend_path: str) -> bool:
 _GENERIC_SEGMENT = re.compile(r"^(api|rest|services?|public|v\d+)$")
 
 
+def match_strength(call_path: str, route_path: str) -> int:
+    """How specific a match is: the literal route segments the call shares. Higher is better.
+
+    A call often matches several routes: a controller's base path and a longer route of another
+    controller below it (``/product`` and ``/product/category/search``). Only the strongest
+    matches are linked.
+    """
+    call_segs = [s for s in call_path.strip("/").split("/") if s]
+    route_segs = [s for s in route_path.strip("/").split("/") if s]
+    call = {s for s in call_segs if s != "{*}"}
+    shared = sum(1 for s in route_segs if s != "{*}" and s in call)
+    # Aligned from the end, a route literal facing a variable of the call is a guess:
+    # "/dashboard/{id}" fits "/dashboard/{*}" better than "/dashboard/widgets".
+    guesses = sum(1 for c, r in zip(reversed(call_segs), reversed(route_segs)) if c == "{*}" and r != "{*}")
+    return shared * 2 - guesses
+
+
+def best_matches(call_path: str, route_index: dict[str, list[str]], match) -> set[str]:  # noqa: ANN001
+    """Controller ids whose routes match *call_path* with the highest strength."""
+    best, found = -1, set()
+    for route_path, controller_ids in route_index.items():
+        if not match(call_path, route_path):
+            continue
+        strength = match_strength(call_path, route_path)
+        if strength > best:
+            best, found = strength, set(controller_ids)
+        elif strength == best:
+            found.update(controller_ids)
+    return found
+
+
 def _specific_segments(path: str) -> int:
     """How many segments say what the path is about: not a variable and not a generic base word."""
     return sum(
@@ -134,12 +165,10 @@ def create_cross_layer_edges(graph: CodeGraph) -> int:
         via_template = set(node.metadata.get("api_calls_via_template", []))
         matched_targets: dict[str, bool] = {}   # controller id -> every match came from a template
         for call_path in api_calls:
-            for route_path, controller_ids in route_index.items():
-                if _paths_match(call_path, route_path):
-                    for cid in controller_ids:
-                        if cid != node.id and (node.id, cid) not in existing:
-                            only_template = call_path in via_template
-                            matched_targets[cid] = matched_targets.get(cid, True) and only_template
+            for cid in best_matches(call_path, route_index, _paths_match):
+                if cid != node.id and (node.id, cid) not in existing:
+                    only_template = call_path in via_template
+                    matched_targets[cid] = matched_targets.get(cid, True) and only_template
         for target_id, only_template in matched_targets.items():
             new_edges.append(GraphEdge(
                 source=node.id,
@@ -298,17 +327,23 @@ def _segment_match(frontend_path: str, backend_path: str) -> bool:
     if len(f_segs) < 2 or len(f_segs) > len(b_segs) + 1:
         return False
 
+    literal = sum(1 for s in f_segs if s != "{*}")
     for start in range(len(b_segs) - len(f_segs) + 1):
-        match = True
+        agreeing = 0
         for i, fs in enumerate(f_segs):
             bs = b_segs[start + i]
+            if fs == "{*}" and bs == "{*}":
+                continue
             if fs == "{*}" or bs == "{*}":
+                # A variable on one side can stand for anything, so it is not evidence; a
+                # literal of the frontend landing on a route variable is not counted either.
                 continue
             if fs != bs:
-                match = False
                 break
-        if match:
-            return True
+            agreeing += 1
+        else:
+            if agreeing >= 1 and agreeing >= min(2, literal):
+                return True
     return False
 
 
@@ -390,9 +425,11 @@ def route_first_link(graph: CodeGraph, project_root: Path) -> int:
                 continue
 
             if _HTTP_CLIENT_RE.search(imp_src):
-                # Another HTTP-calling file — extract its own path literals
-                candidates.update(_extract_path_literals(imp_src))
-            elif const_refs:
+                # Another HTTP-calling file: its calls belong to its own node, which is linked
+                # on its own. Taking them here linked a service to every endpoint its imports
+                # call (an account service to the product controller, for example).
+                continue
+            if const_refs:
                 # Constants/config file — resolve only referenced keys
                 candidates.update(_resolve_const_refs(const_refs, imp_src))
 
@@ -401,12 +438,13 @@ def route_first_link(graph: CodeGraph, project_root: Path) -> int:
 
         # Match candidates against backend routes
         matched_targets: set[str] = set()
+        def either(c: str, r: str) -> bool:
+            return _segment_match(c, r) or _paths_match(c, r)
+
         for candidate in candidates:
-            for route_path, controller_ids in route_index.items():
-                if _segment_match(candidate, route_path) or _paths_match(candidate, route_path):
-                    for cid in controller_ids:
-                        if cid != node.id and (node.id, cid) not in existing:
-                            matched_targets.add(cid)
+            for cid in best_matches(candidate, route_index, either):
+                if cid != node.id and (node.id, cid) not in existing:
+                    matched_targets.add(cid)
 
         for target_id in matched_targets:
             new_edges.append(GraphEdge(

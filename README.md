@@ -107,7 +107,7 @@ This creates `.mcp.json` at your project root (the format Claude Code requires):
 
 `codemind serve` always includes the file watcher — graph.json is kept current on every save so the AI always answers with structural facts, never stale data.
 
-## The 11 MCP Tools
+## The 12 MCP Tools
 
 Once connected, Claude Code (or any MCP-compatible tool) can use:
 
@@ -124,6 +124,7 @@ Once connected, Claude Code (or any MCP-compatible tool) can use:
 | `enrich_node(component, notes)` | Attach AI-discovered notes to a graph node — persists across sessions. |
 | `index_file(path)` | Read any source file (Dart, Kotlin, Swift, Go…) and return it with extraction instructions. |
 | `add_component(name, type, file, language, …)` | Persist a component extracted from `index_file` to the graph permanently. |
+| `view_graph(component?)` | Open an interactive picture of the graph in the browser (one local file). Also `codemind view` and `/codemind:view`. |
 
 ### Structured output
 
