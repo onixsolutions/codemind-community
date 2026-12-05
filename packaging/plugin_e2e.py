@@ -101,7 +101,8 @@ def main() -> None:
         config_dir = root / "claude config"
         config_dir.mkdir()
         (config_dir / ".claude.json").write_text(json.dumps({
-            "projects": {str(project): {"hasTrustDialogAccepted": True}},
+            # Windows: Claude Code keys projects by the path with forward slashes.
+            "projects": {p: {"hasTrustDialogAccepted": True} for p in {str(project), project.as_posix()}},
         }), encoding="utf-8")
         env = dict(os.environ, CLAUDE_CONFIG_DIR=str(config_dir))
         env.pop("CODEMIND_RELEASE_URL", None)
