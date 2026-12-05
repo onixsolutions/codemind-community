@@ -177,7 +177,7 @@ def run() -> None:
         client = Client(exe, project, env)
         say(f"first serve start: initialize after {client.initialize():.2f}s")
         tools = client.request("tools/list")["result"]["tools"]
-        assert len(tools) == 12, f"expected 12 tools, got {len(tools)}"
+        assert len(tools) == 5, f"expected 5 listed tools, got {len(tools)}"
 
         trace = client.wait_for("OfferController", "trace_request", path="/api/offers")
         data = client.tool_data("trace_request", path="/api/offers")

@@ -36,6 +36,7 @@ class RouteRecord:
     method: str            # GET | POST | PUT | DELETE | PATCH | QUERY | MUTATION | *
     path: str              # normalised path, e.g. "/api/offers" or "gql:/cars"
     raw: str = ""          # original string as seen in source
+    line: int = 0          # 1-based line of the mapping in the source file; 0 when unknown
 
 
 # ── Path normalisation ────────────────────────────────────────────────────────
@@ -125,8 +126,10 @@ _JAVA_COMMENT_OR_STRING = re.compile(
 
 def strip_java_comments(source: str) -> str:
     """Remove comments, keep string literals. A Javadoc saying "this class ..." is not a class."""
+    # Comments become blank space with the same line breaks, so positions keep their line.
     return _JAVA_COMMENT_OR_STRING.sub(
-        lambda m: m.group(0) if m.group(0).startswith('"') else " ", source
+        lambda m: m.group(0) if m.group(0).startswith('"') else "\n" * m.group(0).count("\n") or " ",
+        source,
     )
 
 
@@ -165,14 +168,17 @@ def _extract_spring_routes(source: str, node_id: str, class_prefix: str = "") ->
     """
     # Find the class body opening brace so we only scan method-level annotations
     class_decl = re.search(r'\bclass\s+\w+', source)
+    offset = 0
     if class_decl:
         body_start = source.find("{", class_decl.end())
-        scan_source = source[body_start:] if body_start != -1 else source
-    else:
-        scan_source = source
+        if body_start != -1:
+            offset = body_start
+    scan_source = source[offset:]
+    class_line = source.count("\n", 0, class_decl.start()) + 1 if class_decl else 0
 
     routes: list[RouteRecord] = []
     for m in _SPRING_MAPPING.finditer(scan_source):
+        line = source.count("\n", 0, offset + m.start()) + 1
         dec_name = m.group(1)
         args = m.group(2) or ""
         method = _SPRING_METHOD_FROM_DEC.get(dec_name, "*")
@@ -184,20 +190,20 @@ def _extract_spring_routes(source: str, node_id: str, class_prefix: str = "") ->
                 if class_prefix:
                     routes.append(RouteRecord(
                         node_id=node_id, method="*",
-                        path=_normalise(class_prefix), raw="",
+                        path=_normalise(class_prefix), raw="", line=class_line or line,
                     ))
             else:
                 # @GetMapping / @PostMapping without a path — inherit class prefix
                 if class_prefix:
                     routes.append(RouteRecord(
                         node_id=node_id, method=method,
-                        path=_normalise(class_prefix), raw="",
+                        path=_normalise(class_prefix), raw="", line=line,
                     ))
         else:
             for raw_path in paths:
                 full_path = _join_paths(class_prefix, raw_path)
                 routes.append(RouteRecord(
-                    node_id=node_id, method=method, path=full_path, raw=raw_path,
+                    node_id=node_id, method=method, path=full_path, raw=raw_path, line=line,
                 ))
     return routes
 
@@ -570,6 +576,14 @@ def enrich_graph_with_openapi_routes(graph: CodeGraph, project_root: Path) -> in
     return count
 
 
+def _details(routes: list[RouteRecord]) -> list[dict]:
+    """Where each route is declared, for showing evidence: one entry per (path, method)."""
+    seen: dict[tuple[str, str], dict] = {}
+    for r in routes:
+        seen.setdefault((r.path, r.method), {"path": r.path, "method": r.method, "line": r.line})
+    return list(seen.values())
+
+
 def enrich_graph_with_routes(graph: CodeGraph, project_root: Path) -> int:
     """Read source files for backend nodes and store routes in ``metadata["routes"]``.
 
@@ -620,6 +634,7 @@ def enrich_graph_with_routes(graph: CodeGraph, project_root: Path) -> int:
                     existing.append(r.path)
                     existing_set.add(r.path)
             node.metadata["routes"] = existing
+            node.metadata["route_details"] = _details(routes)
             count += len(routes)
 
     count += enrich_graph_with_openapi_routes(graph, project_root)

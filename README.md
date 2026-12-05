@@ -107,24 +107,22 @@ This creates `.mcp.json` at your project root (the format Claude Code requires):
 
 `codemind serve` always includes the file watcher — graph.json is kept current on every save so the AI always answers with structural facts, never stale data.
 
-## The 12 MCP Tools
+## The MCP tools
 
-Once connected, Claude Code (or any MCP-compatible tool) can use:
+Once connected, Claude Code (or any MCP-compatible tool) is offered five tools:
 
 | Tool | What it answers |
 |------|----------------|
-| `get_connections(component)` | What it injects, calls, extends, implements — and what depends on it. Includes cross-layer edges (frontend→backend). |
-| `impact_analysis(component)` | Everything that breaks if this component changes. BFS, sorted by distance. |
-| `find_components(query)` | Free-text search across names, packages, method names. Auto-discovers unindexed files when nothing found. |
-| `find_for_task(description)` | Relevant existing components + gaps for a stated feature. |
-| `get_pattern()` | Best existing full-stack domain as a copy-me template. |
-| `trace_request(path)` | Trace an HTTP path from frontend to backend. `/api/offers` → `OfferService` → `OfferController`. |
-| `record_decision(...)` | Write a decision record after completing a task. |
-| `get_decisions(limit)` | Read recent decisions at session start — the AI never starts from zero. |
-| `enrich_node(component, notes)` | Attach AI-discovered notes to a graph node — persists across sessions. |
-| `index_file(path)` | Read any source file (Dart, Kotlin, Swift, Go…) and return it with extraction instructions. |
-| `add_component(name, type, file, language, …)` | Persist a component extracted from `index_file` to the graph permanently. |
-| `view_graph(component?)` | Open an interactive picture of the graph in the browser (one local file). Also `codemind view` and `/codemind:view`. |
+| `get_connections(component)` | What it injects, calls, extends, implements — and what depends on it. Includes frontend→backend links. |
+| `impact_analysis(component)` | Everything that breaks if this component changes, sorted by distance. |
+| `trace_request(path)` | The frontend classes that call an HTTP path and the backend controller that serves it. |
+| `find_components(query)` | Free-text search across names, packages and method names. |
+| `view_graph(component?)` | Opens the interactive picture of the graph in the browser (see `codemind view`). |
+
+Seven more tools exist but are not offered by default: `find_for_task`, `get_pattern`,
+`record_decision`, `get_decisions`, `enrich_node`, `index_file` and `add_component`. Every
+tool an assistant is offered costs context on every turn, and in our benchmarks Claude Code
+never chose these. Start the server with `CODEMIND_ALL_TOOLS=1` to offer all twelve.
 
 ### Structured output
 
@@ -281,8 +279,8 @@ All three require `ANTHROPIC_API_KEY` (set once in your shell). Results are cach
 `.codemind/ai-cache/` keyed by graph content — running them twice on the same graph costs
 nothing. One `codemind review` (~$0.003) generates a report the whole team benefits from.
 
-> **Any-language support needs no API key.** `index_file` + `add_component` index Dart,
-> Kotlin, Swift, Go, C#, Ruby, Rust and any other language at zero cost — they use your
+> **Any-language support needs no API key.** With `CODEMIND_ALL_TOOLS=1`, `index_file` +
+> `add_component` index Dart, Kotlin, Swift, Go, C#, Ruby, Rust and other languages using your
 > existing Claude Code session, not a separate key.
 
 ## CLI Reference
@@ -342,7 +340,7 @@ codemind decisions show <slug>
 
 ### Any other language — via `index_file` + `add_component` — free, no API key
 
-When `find_components` finds nothing for a Dart / Kotlin / Swift / Go file, CodeMind automatically reads the file and returns it to your AI session with extraction instructions. Claude Code analyses it using your existing subscription and calls `add_component` to persist each class to `graph.json` permanently — available offline from that point forward.
+These two tools are offered only with `CODEMIND_ALL_TOOLS=1`. Then, when `find_components` finds nothing for a Dart / Kotlin / Swift / Go file, CodeMind automatically reads the file and returns it to your AI session with extraction instructions. Claude Code analyses it using your existing subscription and calls `add_component` to persist each class to `graph.json` permanently — available offline from that point forward.
 
 | Language | Cost |
 |----------|------|

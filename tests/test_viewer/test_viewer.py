@@ -122,3 +122,21 @@ def test_mcp_tool(tmp_path: Path, _no_real_browser) -> None:
     assert Path(result.data["file"]).exists() and result.data["opened"] is True
     missing = tool_view_graph(_graph(), tmp_path, "Nope", open_browser=False)
     assert missing.data["component"] is None and "not in the graph" in missing.data["message"]
+
+
+def test_link_evidence_reaches_the_page() -> None:
+    g = _graph()
+    for e in g.edges:
+        if e.kind == "cross_layer":
+            e.meta = {"via": "http_route", "evidence": [{
+                "call": "/api/orders", "call_method": "GET", "call_line": 12, "code": "this.url",
+                "route": "/api/orders", "route_method": "GET", "route_line": 30}]}
+    data = build_view_data(g)
+    [(index, ev)] = list(data["evidence"].items())
+    assert data["kinds"][data["edges"][int(index)][2]] == "cross_layer"
+    assert ev["has_evidence"] and ev["items"] == [["GET", "/api/orders", 12, "this.url", "GET", "/api/orders", 30]]
+
+
+def test_links_from_an_old_graph_say_so() -> None:
+    data = build_view_data(_graph())  # no evidence recorded on its links
+    assert all(not ev["has_evidence"] for ev in data["evidence"].values())

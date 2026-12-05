@@ -30,6 +30,7 @@ class ApiCall:
     method: str       # GET | POST | PUT | DELETE | PATCH | QUERY | MUTATION | *
     path: str         # normalised path, e.g. "/api/offers" or "gql:/cars"
     raw: str = ""     # original string
+    line: int = 0     # 1-based line of the call in the source file; 0 when unknown
 
 
 # ── Angular HttpClient ────────────────────────────────────────────────────────
@@ -184,6 +185,7 @@ def _extract_angular_calls(source: str, node_id: str, env_api_path: str = "") ->
                 method=method,
                 path=_normalise_path(resolved),
                 raw=raw_path,
+                line=source.count("\n", 0, m.start()) + 1,
             ))
     # Handle: this.http.get(this.fieldName, ...) — direct field reference without quotes
     for m in _ANGULAR_HTTP_FIELD_RE.finditer(source):
@@ -194,6 +196,7 @@ def _extract_angular_calls(source: str, node_id: str, env_api_path: str = "") ->
                 method=m.group(1).upper(),
                 path=_normalise_path(base_urls[field]),
                 raw=f"this.{field}",
+                line=source.count("\n", 0, m.start()) + 1,
             ))
     return calls
 
@@ -243,7 +246,8 @@ _TS_COMMENT_OR_STRING = re.compile(
 def _strip_ts_comments(source: str) -> str:
     """Remove comments, keep strings and templates (a URL contains ``//``; a commented-out field is not a field)."""
     return _TS_COMMENT_OR_STRING.sub(
-        lambda m: m.group(0) if m.group(0)[0] in "`\"'" else " ", source
+        lambda m: m.group(0) if m.group(0)[0] in "`\"'" else ("\n" * m.group(0).count("\n") or " "),
+        source,
     )
 
 
@@ -433,7 +437,8 @@ def _extract_angular_calls_general(
         path = _finish_path(value)
         if path:
             calls.append(ApiCall(node_id=node_id, method=m.group(1).upper(), path=path,
-                                 raw=argument.strip()[:120]))
+                                 raw=argument.strip()[:120],
+                                 line=source.count("\n", 0, m.start()) + 1))
     return calls
 
 
@@ -885,6 +890,12 @@ def enrich_graph_with_api_calls(graph: CodeGraph, project_root: Path) -> int:
         if calls:
             if node.metadata is None:
                 node.metadata = {}
+            details: dict[tuple[str, str], dict] = {}
+            for c in calls:
+                details.setdefault((c.path, c.method), {
+                    "path": c.path, "method": c.method, "line": c.line, "code": c.raw[:120],
+                })
+            node.metadata["call_details"] = list(details.values())
             existing = set(node.metadata.get("api_calls", []))
             new_paths = list(dict.fromkeys(c.path for c in calls if c.path not in existing))
             if new_paths:

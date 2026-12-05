@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from codemind.ai.enricher import (
     _EXT_TO_LANG,
     AIEnricher,
@@ -357,6 +359,12 @@ class TestToolAddComponent:
 
 
 class TestFindComponentsAutoDiscovery:
+    """Offering unindexed files only makes sense when index_file and add_component are listed."""
+
+    @pytest.fixture(autouse=True)
+    def _all_tools(self, monkeypatch):
+        monkeypatch.setenv("CODEMIND_ALL_TOOLS", "1")
+
     def test_returns_graph_results_when_found(self, tmp_path: Path):
         from codemind.mcp.tools import tool_find_components
         codemind_dir = _make_codemind_dir(tmp_path)
@@ -512,3 +520,17 @@ def test_add_component_stores_forward_slashes(tmp_path: Path):
     )
     assert node.file == "lib/services/auth_service.dart"
     assert node.package == "lib/services"
+
+
+
+def test_without_the_indexing_tools_no_files_are_handed_over(tmp_path: Path, monkeypatch):
+    from codemind.mcp.tools import tool_find_components
+
+    monkeypatch.delenv("CODEMIND_ALL_TOOLS", raising=False)
+    codemind_dir = _make_codemind_dir(tmp_path)
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "checkout_screen.dart").write_text("class CheckoutScreen {}", encoding="utf-8")
+    from codemind.core.graph import CodeGraph
+    result = tool_find_components(CodeGraph.empty("p"), codemind_dir, "checkout screen")
+    assert result.data["unindexed_files"] == []
+    assert "add_component" not in result.data.get("message", "")

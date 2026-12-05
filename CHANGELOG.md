@@ -10,6 +10,20 @@ All notable changes to CodeMind are documented here.
   laid out from UI components on the left to entities on the right. One self-contained HTML file
   (`.codemind/graph.html`); it needs no internet connection and sends nothing anywhere. In Claude
   Code: `/codemind:view`, or ask to see the graph (new `view_graph` tool).
+- **The graph page shows why each link exists.** Click a frontend-to-backend line to see the
+  call (code, HTTP method, file and line) and the route it matched (method, file and line), with a
+  warning when the HTTP methods differ. Hover or click anything to light up what it connects to
+  and grey out the rest; double-click to explore from it; Back and Forward work. Click a line
+  between two folders to list the connections behind it.
+- Routes and calls in `graph.json` now record their line numbers and HTTP methods
+  (`route_details`, `call_details`, and `evidence` on each frontend-to-backend link).
+
+### Changed
+- **Five tools are offered to AI assistants by default** instead of twelve: `get_connections`,
+  `impact_analysis`, `trace_request`, `find_components` and `view_graph`. Across three
+  benchmarks Claude Code used only the first three, and every tool offered costs context on each
+  turn. The others still work; `CODEMIND_ALL_TOOLS=1` offers them again. The plugin's
+  file-indexing skill is removed with them.
 
 ### Fixed
 - **Wrong frontend-to-backend links**, found by looking at the graph page:

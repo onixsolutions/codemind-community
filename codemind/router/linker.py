@@ -81,6 +81,26 @@ def match_strength(call_path: str, route_path: str) -> int:
     return shared * 2 - guesses
 
 
+def _evidence(graph: CodeGraph, caller, target_id: str, call_path: str, match) -> list[dict]:  # noqa: ANN001
+    """Why a link exists: the call and the route it matched, with methods and line numbers."""
+    target = graph.nodes.get(target_id)
+    if target is None:
+        return []
+    calls = [d for d in (caller.metadata or {}).get("call_details", []) if d.get("path") == call_path]
+    call = calls[0] if calls else {"path": call_path, "method": "*", "line": 0, "code": ""}
+    routes = [r for r in (target.metadata or {}).get("route_details", []) or [
+        {"path": p, "method": "*", "line": 0} for p in (target.metadata or {}).get("routes", [])
+    ] if match(call_path, r["path"])]
+    if routes:  # only the best-matching route, as for the link itself
+        best = max(match_strength(call_path, r["path"]) for r in routes)
+        routes = [r for r in routes if match_strength(call_path, r["path"]) == best]
+    return [{
+        "call": call_path, "call_method": call.get("method", "*"),
+        "call_line": call.get("line", 0), "code": call.get("code", ""),
+        "route": r["path"], "route_method": r.get("method", "*"), "route_line": r.get("line", 0),
+    } for r in routes][:3]
+
+
 def best_matches(call_path: str, route_index: dict[str, list[str]], match) -> set[str]:  # noqa: ANN001
     """Controller ids whose routes match *call_path* with the highest strength."""
     best, found = -1, set()
@@ -164,17 +184,22 @@ def create_cross_layer_edges(graph: CodeGraph) -> int:
             continue
         via_template = set(node.metadata.get("api_calls_via_template", []))
         matched_targets: dict[str, bool] = {}   # controller id -> every match came from a template
+        evidence: dict[str, list[dict]] = {}
         for call_path in api_calls:
             for cid in best_matches(call_path, route_index, _paths_match):
                 if cid != node.id and (node.id, cid) not in existing:
                     only_template = call_path in via_template
                     matched_targets[cid] = matched_targets.get(cid, True) and only_template
+                    evidence.setdefault(cid, []).extend(
+                        _evidence(graph, node, cid, call_path, _paths_match)
+                    )
         for target_id, only_template in matched_targets.items():
             new_edges.append(GraphEdge(
                 source=node.id,
                 target=target_id,
                 kind=EDGE_CROSS_LAYER,
-                meta={"via": "template_input" if only_template else "http_route"},
+                meta={"via": "template_input" if only_template else "http_route",
+                      "evidence": evidence.get(target_id, [])[:6]},
             ))
             existing.add((node.id, target_id))
 
@@ -447,11 +472,13 @@ def route_first_link(graph: CodeGraph, project_root: Path) -> int:
                     matched_targets.add(cid)
 
         for target_id in matched_targets:
+            found = [ev for c in sorted(candidates)
+                     for ev in _evidence(graph, node, target_id, c, either)][:6]
             new_edges.append(GraphEdge(
                 source=node.id,
                 target=target_id,
                 kind=EDGE_CROSS_LAYER,
-                meta={"via": "path_fragment"},
+                meta={"via": "path_fragment", "evidence": found},
             ))
             existing.add((node.id, target_id))
 

@@ -467,3 +467,85 @@ def test_a_variable_in_the_call_prefers_a_variable_in_the_route() -> None:
     create_cross_layer_edges(g)
     assert {(e.source, e.target) for e in g.edges if e.kind == "cross_layer"} == {
         ("w.DashboardService", "c.Dashboards")}
+
+
+class TestEvidence:
+    """Every frontend-to-backend link says which call matched which route, with lines."""
+
+    JAVA = """package c;
+/**
+ * Orders. This class has a comment
+ * spanning lines.
+ */
+@RestController
+@RequestMapping("/api/orders")
+public class OrderController {
+    // a comment
+    @GetMapping("/{id}")
+    public Order one(@PathVariable Long id) { return null; }
+
+    @PostMapping
+    public Order create(@RequestBody Order o) { return null; }
+}
+"""
+    TS = """import { HttpClient } from '@angular/common/http';
+export class OrderService {
+  private url = '/api/orders';
+  constructor(private http: HttpClient) {}
+  // get one
+  one(id: number) {
+    return this.http.get<Order>(`${this.url}/${id}`);
+  }
+  create(o: Order) { return this.http.post<Order>(this.url, o); }
+}
+"""
+
+    def _graph(self, tmp_path: Path) -> CodeGraph:
+        (tmp_path / "OrderController.java").write_text(self.JAVA, encoding="utf-8")
+        (tmp_path / "order.service.ts").write_text(self.TS, encoding="utf-8")
+        g = CodeGraph.empty("p")
+        g.add_node(GraphNode(id="c.OrderController", name="OrderController", type="controller",
+                             language="java", package="c", file="OrderController.java"))
+        g.add_node(GraphNode(id="order.service", name="OrderService", type="service",
+                             language="typescript", package="", file="order.service.ts"))
+        enrich_graph_with_routes(g, tmp_path)
+        enrich_graph_with_api_calls(g, tmp_path)
+        create_cross_layer_edges(g)
+        return g
+
+    def test_routes_and_calls_know_their_lines(self, tmp_path: Path) -> None:
+        g = self._graph(tmp_path)
+        routes = {(d["path"], d["method"]): d["line"] for d in g.nodes["c.OrderController"].metadata["route_details"]}
+        assert routes[("/api/orders/{*}", "GET")] == 10
+        assert routes[("/api/orders", "POST")] == 13
+        calls = {(d["path"], d["method"]): d["line"] for d in g.nodes["order.service"].metadata["call_details"]}
+        assert calls[("/api/orders/{*}", "GET")] == 7
+        assert calls[("/api/orders", "POST")] == 9
+
+    def test_the_link_carries_its_evidence(self, tmp_path: Path) -> None:
+        g = self._graph(tmp_path)
+        [edge] = [e for e in g.edges if e.kind == "cross_layer"]
+        evidence = {(ev["call"], ev["call_line"], ev["route"], ev["route_line"]) for ev in edge.meta["evidence"]}
+        assert ("/api/orders/{*}", 7, "/api/orders/{*}", 10) in evidence
+        assert ("/api/orders", 9, "/api/orders", 13) in evidence
+        assert all(ev["code"] for ev in edge.meta["evidence"])
+
+    def test_evidence_survives_an_incremental_rebuild(self, tmp_path: Path) -> None:
+        from codemind.graph.builder import GraphBuilder
+        from codemind.graph.store import GraphStore
+
+        (tmp_path / "OrderController.java").write_text(self.JAVA, encoding="utf-8")
+        (tmp_path / "order.service.ts").write_text(self.TS, encoding="utf-8")
+        codemind_dir = tmp_path / ".codemind"
+        codemind_dir.mkdir()
+        builder = GraphBuilder()
+        graph = builder.build_with_routing(tmp_path, codemind_dir, "p")
+        assert any(e.meta.get("evidence") for e in graph.edges if e.kind == "cross_layer")
+        # Save the frontend file again with one more line above the call: lines move.
+        (tmp_path / "order.service.ts").write_text(self.TS.replace("// get one", "// get one\n  // more"),
+                                                  encoding="utf-8")
+        graph = builder.rebuild_file(tmp_path / "order.service.ts", tmp_path, graph, codemind_dir)
+        GraphStore().save(graph, codemind_dir)
+        [edge] = [e for e in graph.edges if e.kind == "cross_layer"]
+        lines = {ev["call"]: ev["call_line"] for ev in edge.meta["evidence"]}
+        assert lines["/api/orders/{*}"] == 8

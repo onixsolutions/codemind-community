@@ -194,7 +194,8 @@ class TestShapes:
         assert set(data["results"][0]) == NODE_KEYS | {"score", "reason", "method_count"}
         assert str(data["total_matches"]) in text
 
-    def test_find_components_hands_over_unindexed_files(self, server, codemind_dir: Path) -> None:
+    def test_find_components_hands_over_unindexed_files(self, server, codemind_dir: Path, monkeypatch) -> None:
+        monkeypatch.setenv("CODEMIND_ALL_TOOLS", "1")
         lib = codemind_dir.parent / "lib"
         lib.mkdir()
         (lib / "checkout_screen.dart").write_text("class CheckoutScreen {}", encoding="utf-8")

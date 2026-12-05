@@ -70,6 +70,13 @@ def _ref_or_id(graph: CodeGraph, node_id: str) -> dict:
     return {"id": node_id, "name": node_id.rsplit(".", 1)[-1].rsplit("/", 1)[-1], "type": "unknown", "file": ""}
 
 
+def _indexing_tools_listed() -> bool:
+    """index_file and add_component are hidden by default; only point at them when listed."""
+    import os
+
+    return os.environ.get("CODEMIND_ALL_TOOLS", "").strip().lower() in ("1", "true", "yes")
+
+
 def _plain(markdown: str) -> str:
     return _re.sub(r"[*`]", "", markdown).strip()
 
@@ -221,6 +228,8 @@ def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> To
     project_root = codemind_dir.parent
     unindexed = _find_unindexed_files(project_root, query, graph)
 
+    if not _indexing_tools_listed():
+        unindexed = []
     if not unindexed:
         if not graph.nodes:
             return _failed(
@@ -229,17 +238,17 @@ def tool_find_components(graph: CodeGraph, codemind_dir: Path, query: str) -> To
                 "Run `codemind scan` to build it first.",
                 query=query, total_matches=0, results=[], unindexed_files=[],
             )
-        return _ok(
-            f"*No components matching `{query}` found in the graph.*\n\n"
+        hint = (
             "If the component is in a file not yet parsed (e.g. Dart, Kotlin, Swift), "
             "use `index_file(path)` to read the file, then call `add_component` "
-            "for each component you find.",
+            "for each component you find."
+            if _indexing_tools_listed() else
+            "CodeMind parses Java, TypeScript and Python; search the files directly for anything else."
+        )
+        return _ok(
+            f"*No components matching `{query}` found in the graph.*\n\n{hint}",
             query=query, total_matches=0, results=[], unindexed_files=[],
-            message=(
-                f"No components matching {query!r} found in the graph. If the component is in "
-                "a file not yet parsed (e.g. Dart, Kotlin, Swift), use index_file(path) to read "
-                "the file, then call add_component for each component you find."
-            ),
+            message=f"No components matching {query!r} found in the graph. " + _plain(hint),
         )
 
     # Read each unindexed file and return with mandatory indexing instruction

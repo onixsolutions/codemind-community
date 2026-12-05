@@ -61,13 +61,16 @@ class TestSkillsAndCommands:
         mentioned: set[str] = set()
         for path in list(PLUGIN.rglob("*.md")):
             mentioned |= set(re.findall(r"`([a-z_]+)(?:\(|`)", path.read_text(encoding="utf-8")))
-        tool_like = {m for m in mentioned if "_" in m and m not in {"cross_layer", "node_type"}}
+        tool_like = {m for m in mentioned if "_" in m and m not in {"cross_layer", "node_type", "frontend_callers_note"}}
         assert tool_like <= TOOL_NAMES, tool_like - TOOL_NAMES
 
     def test_the_main_skill_covers_every_query_tool(self) -> None:
         text = (PLUGIN / "skills" / "codemind-graph" / "SKILL.md").read_text(encoding="utf-8")
-        indexing = {"index_file", "add_component", "enrich_node", "view_graph"}
-        assert all(name in text for name in TOOL_NAMES - indexing)
+        from codemind.mcp.server import LISTED_TOOLS
+
+        assert all(name in text for name in LISTED_TOOLS)
+        hidden = TOOL_NAMES - set(LISTED_TOOLS)
+        assert not [name for name in hidden if f"`{name}" in text]  # never point at a hidden tool
 
     @pytest.mark.parametrize("command", sorted(p.name for p in (PLUGIN / "commands").glob("*.md")))
     def test_command_has_a_description(self, command: str) -> None:

@@ -112,6 +112,7 @@ def build_view_data(graph: CodeGraph) -> dict:
 
     seen: set[tuple[int, int, int]] = set()
     edge_rows = []
+    evidence: dict[str, list] = {}
     kinds = {k: i for i, k in enumerate(EDGE_KINDS)}
     for e in graph.edges:
         if e.kind not in kinds:
@@ -130,6 +131,20 @@ def build_view_data(graph: CodeGraph) -> dict:
         if key not in seen:
             seen.add(key)
             edge_rows.append(list(key))
+            meta = e.meta or {}
+            if e.kind == "cross_layer":
+                evidence[str(len(edge_rows) - 1)] = {
+                    "via": meta.get("via", ""),
+                    "items": [
+                        [ev.get("call_method", "*"), ev.get("call", ""), ev.get("call_line", 0),
+                         ev.get("code", ""), ev.get("route_method", "*"), ev.get("route", ""),
+                         ev.get("route_line", 0)]
+                        for ev in meta.get("evidence", [])[:6]
+                    ],
+                    "has_evidence": "evidence" in meta,
+                }
+            elif e.kind == "calls" and meta.get("method"):
+                evidence[str(len(edge_rows) - 1)] = {"via": "", "method": meta["method"], "items": []}
 
     keys = [k for k, _ in sorted(group_ids.items(), key=lambda kv: kv[1])]
     groups = [{"key": k, "label": lab} for k, lab in zip(keys, _labels(keys))]
@@ -140,6 +155,7 @@ def build_view_data(graph: CodeGraph) -> dict:
         "kinds": list(EDGE_KINDS),
         "nodes": node_rows,
         "edges": edge_rows,
+        "evidence": evidence,
         "groups": groups,
         "stats": {
             "nodes": len(nodes),

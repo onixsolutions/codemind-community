@@ -73,7 +73,20 @@ text.col { fill: var(--muted); font-size: 11px; text-transform: uppercase; lette
 .group text { font-size: calc(11px / var(--k, 1)); paint-order: stroke; stroke: var(--bg); stroke-width: calc(3px / var(--k, 1)); }
 path.edge { fill: none; stroke-width: 1.3; opacity: .75; }
 path.edge.cross_layer { stroke-width: 2.4; stroke-dasharray: 6 4; opacity: 1; }
-path.edge.dim, .node.dim { opacity: .12; }
+path.edge.dim, .node.dim, .group.dim { opacity: .1; }
+path.edge.hit { stroke: transparent; stroke-width: 10; opacity: 1; cursor: pointer; fill: none; }
+path.edge.on { opacity: 1; stroke-width: 2.4; }
+path.edge.cross_layer.on { stroke-width: 3.2; }
+.node.on rect { fill: var(--hover); }
+.group.on circle { stroke: var(--text); stroke-width: 3; }
+aside .ev { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 6px 0; }
+aside .ev .m { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 3px;
+  background: var(--hover); margin-right: 4px; }
+aside .ev .warn { color: var(--accent); }
+aside .ev code { word-break: break-all; }
+aside button.act { font: inherit; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--text); cursor: pointer; margin: 8px 6px 0 0; }
+aside .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
 @media (max-width: 760px) {
   html, body { overflow: auto; height: auto; }
   body { display: block; }
@@ -107,10 +120,13 @@ const DATA = /*__CODEMIND_DATA__*/null;
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
   const kinds = DATA.kinds;
+  const EV = DATA.evidence || {};
   const N = DATA.nodes.map((r, i) => ({ i, name: r[0], type: r[1], lang: r[2], file: r[3], group: r[4], methods: r[5], extra: r[6] || {} }));
+  const E = DATA.edges.map((r, i) => ({ i, s: r[0], t: r[1], k: r[2] }));
   const out = N.map(() => []), inc = N.map(() => []);
-  for (const [s, t, k] of DATA.edges) { out[s].push([t, k]); inc[t].push([s, k]); }
+  for (const e of E) { out[e.s].push(e); inc[e.t].push(e); }
   const degree = N.map((_, i) => out[i].length + inc[i].length);
+  const kindName = k => kinds[k].replace("_", "-");
 
   const ROLES = [
     ["ui", "UI components"], ["fe", "Frontend services"], ["ctl", "Controllers"], ["svc", "Services"],
@@ -130,7 +146,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const color = r => `var(--${r})`;
 
   const state = {
-    view: DATA.focus ? "focus" : "overview", sel: null, depth: 1, dir: "both",
+    view: "overview", focus: null, sel: null, depth: 1, dir: "both",
     show: Object.fromEntries(kinds.map(k => [k, k !== "imports"])), tx: 0, ty: 0, k: 1,
   };
 
@@ -147,7 +163,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const search = document.getElementById("search");
   search.addEventListener("change", () => {
     const hit = byName.get(search.value.trim());
-    if (hit) focusOn(hit.sort((a, b) => degree[b] - degree[a])[0]);
+    if (hit) go(hit.slice().sort((a, b) => degree[b] - degree[a])[0]);
   });
 
   const controls = document.getElementById("controls");
@@ -158,40 +174,60 @@ const DATA = /*__CODEMIND_DATA__*/null;
   controls.addEventListener("change", e => {
     if (e.target.id === "depth") state.depth = +e.target.value;
     else if (e.target.id === "dir") state.dir = e.target.value;
-    else if (e.target.dataset.k) state.show[e.target.dataset.k] = e.target.checked;
-    draw(false);
+    else if (e.target.dataset.k) { state.show[e.target.dataset.k] = e.target.checked; overviewLayout = null; }
+    draw(true);
   });
-  document.getElementById("btnOverview").onclick = () => { state.view = "overview"; draw(true); };
+  document.getElementById("btnOverview").onclick = () => setHash("");
   document.getElementById("btnFocus").onclick = () => {
-    if (state.sel == null) state.sel = N.length ? degree.indexOf(Math.max(...degree)) : null;
-    state.view = "focus"; draw(true);
+    const i = state.focus != null ? state.focus : (state.sel && state.sel.node != null ? state.sel.node : degree.indexOf(Math.max(...degree)));
+    go(i);
   };
   document.getElementById("legend").innerHTML = ROLES.map(([r, l]) =>
-    `<div><span class="dot" style="background:${color(r)}"></span>${l}</div>`).join("");
+    `<div><span class="dot" style="background:${color(r)}"></span>${l}</div>`).join("") +
+    `<div style="margin-top:6px">Hover to light up links · click to keep · double-click to explore</div>`;
+
+  // ── navigation through the URL, so Back and Forward work ─────────────────
+  function setHash(h) { if (location.hash.slice(1) !== h) location.hash = h; else route(); }
+  function go(i) { setHash("c=" + encodeURIComponent(N[i].name) + "~" + i); }
+  function route() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    const m = h.match(/^c=(.*?)(?:~(\d+))?$/);
+    let i = null;
+    if (m && m[2] != null && N[+m[2]] && N[+m[2]].name === m[1]) i = +m[2];
+    else if (m && byName.has(m[1])) i = byName.get(m[1])[0];  // a link written by hand, or from an older page
+    if (i != null) {
+      state.view = "focus"; state.focus = i; state.sel = { node: i }; search.value = N[i].name;
+    } else { state.view = "overview"; state.sel = null; }
+    draw(true);
+  }
+  window.addEventListener("hashchange", route);
 
   // ── pan and zoom ─────────────────────────────────────────────────────────
   const svg = document.getElementById("svg"), vp = document.getElementById("viewport");
   const apply = () => {
     vp.setAttribute("transform", `translate(${state.tx},${state.ty}) scale(${state.k})`);
-    svg.style.setProperty("--k", Math.min(1, state.k));  // overview labels keep a readable size
+    svg.style.setProperty("--k", Math.min(1, state.k));
   };
-  let drag = null;
+  let drag = null, moved = false;
   svg.addEventListener("pointerdown", e => {
-    if (e.target.closest(".node,.group")) return;
-    drag = [e.clientX - state.tx, e.clientY - state.ty]; svg.classList.add("dragging"); svg.setPointerCapture(e.pointerId);
+    if (e.target.closest(".node,.group,.hit")) return;
+    drag = [e.clientX - state.tx, e.clientY - state.ty]; moved = false; svg.classList.add("dragging"); svg.setPointerCapture(e.pointerId);
   });
-  svg.addEventListener("pointermove", e => { if (drag) { state.tx = e.clientX - drag[0]; state.ty = e.clientY - drag[1]; apply(); } });
-  svg.addEventListener("pointerup", () => { drag = null; svg.classList.remove("dragging"); });
+  svg.addEventListener("pointermove", e => { if (drag) { moved = true; state.tx = e.clientX - drag[0]; state.ty = e.clientY - drag[1]; apply(); } });
+  svg.addEventListener("pointerup", e => {
+    if (drag && !moved && !e.target.closest(".node,.group,.hit")) clearSelection();
+    drag = null; svg.classList.remove("dragging");
+  });
   svg.addEventListener("wheel", e => {
     e.preventDefault();
     const r = svg.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     const f = Math.exp(-e.deltaY * 0.0015), k = Math.min(4, Math.max(0.15, state.k * f));
     state.tx = mx - (mx - state.tx) * (k / state.k); state.ty = my - (my - state.ty) * (k / state.k); state.k = k; apply();
   }, { passive: false });
-  function fit(w, h) {
+  function fit(x0, y0, w, h) {
     const r = svg.getBoundingClientRect();
     const k = Math.min(1.4, Math.max(0.15, Math.min((r.width - 40) / w, (r.height - 40) / h)));
-    state.k = k; state.tx = (r.width - w * k) / 2; state.ty = Math.max(20, (r.height - h * k) / 2); apply();
+    state.k = k; state.tx = (r.width - w * k) / 2 - x0 * k; state.ty = Math.max(20, (r.height - h * k) / 2) - y0 * k; apply();
   }
 
   function el(name, attrs, parent) {
@@ -202,55 +238,118 @@ const DATA = /*__CODEMIND_DATA__*/null;
   }
   function notice(msg) { const n = document.getElementById("notice"); n.hidden = !msg; n.textContent = msg || ""; }
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  function markers() {
+    const defs = el("defs", {}, vp);
+    kinds.forEach(k => {
+      const m = el("marker", { id: "arrow-" + k, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 9, markerHeight: 9, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, defs);
+      el("path", { d: "M0,0L10,5L0,10z", fill: `var(--e-${k})` }, m);
+    });
+  }
+
+  // ── highlighting: what is connected stays bright, the rest goes grey ─────
+  let hoverTarget = null;
+  function lightUp(nodeSet, edgeSet) {
+    const any = nodeSet && nodeSet.size;
+    vp.querySelectorAll("[data-i]").forEach(g => {
+      const i = +g.dataset.i;
+      g.classList.toggle("dim", !!any && !nodeSet.has(i));
+      g.classList.toggle("on", !!any && nodeSet.has(i));
+    });
+    vp.querySelectorAll("path.edge:not(.hit)").forEach(p => {
+      const id = p.dataset.e;
+      p.classList.toggle("dim", !!any && !edgeSet.has(id));
+      p.classList.toggle("on", !!any && edgeSet.has(id));
+    });
+  }
+  function neighboursOf(i) {
+    const nodes = new Set([i]), edges = new Set();
+    for (const e of out[i]) if (state.show[kinds[e.k]]) { nodes.add(e.t); edges.add(String(e.i)); }
+    for (const e of inc[i]) if (state.show[kinds[e.k]]) { nodes.add(e.s); edges.add(String(e.i)); }
+    return [nodes, edges];
+  }
+  function refreshHighlight() {
+    const target = hoverTarget || state.sel;
+    if (!target) return lightUp(null, null);
+    if (state.view === "overview") {
+      if (target.group != null) return lightUp(...groupNeighbours(target.group));
+      if (target.link != null) return lightUp(new Set([target.link.a, target.link.b]), new Set([target.link.key]));
+      return lightUp(null, null);
+    }
+    if (target.node != null) return lightUp(...neighboursOf(target.node));
+    if (target.edge != null) { const e = E[target.edge]; return lightUp(new Set([e.s, e.t]), new Set([String(e.i)])); }
+    lightUp(null, null);
+  }
+  function clearSelection() {
+    if (state.view === "focus") { state.sel = { node: state.focus }; showNode(state.focus); }
+    else { state.sel = null; panelIntro(); }
+    refreshHighlight();
+  }
 
   // ── overview: folders as circles ─────────────────────────────────────────
-  let overviewLayout = null;
+  let overviewLayout = null, groupLinks = null;
+  const G = DATA.groups.map((g, i) => ({ ...g, i, members: [], roles: {} }));
+  N.forEach(n => { const g = G[n.group]; g.members.push(n.i); g.roles[n.role] = (g.roles[n.role] || 0) + 1; });
+  function computeGroupLinks() {
+    const links = new Map();
+    for (const e of E) {
+      if (!state.show[kinds[e.k]]) continue;
+      const a = N[e.s].group, b = N[e.t].group; if (a === b) continue;
+      const key = a < b ? a + "," + b : b + "," + a;
+      const l = links.get(key) || { key, a: Math.min(a, b), b: Math.max(a, b), w: 0, cross: 0, edges: [] };
+      l.w++; l.edges.push(e.i); if (kinds[e.k] === "cross_layer") l.cross++; links.set(key, l);
+    }
+    return links;
+  }
+  function groupNeighbours(gi) {
+    const nodes = new Set([gi]), edges = new Set();
+    for (const l of groupLinks.values()) if (l.a === gi || l.b === gi) { nodes.add(l.a); nodes.add(l.b); edges.add(l.key); }
+    return [nodes, edges];
+  }
   function overview(refit) {
     document.getElementById("btnOverview").classList.add("on"); document.getElementById("btnFocus").classList.remove("on");
     vp.textContent = "";
-    const G = DATA.groups.map((g, i) => ({ ...g, i, members: [], roles: {} }));
-    N.forEach(n => { const g = G[n.group]; g.members.push(n.i); g.roles[n.role] = (g.roles[n.role] || 0) + 1; });
-    const links = new Map();
-    for (const [s, t, k] of DATA.edges) {
-      if (!state.show[kinds[k]]) continue;
-      const a = N[s].group, b = N[t].group; if (a === b) continue;
-      const key = a < b ? a + "," + b : b + "," + a;
-      const l = links.get(key) || { a: Math.min(a, b), b: Math.max(a, b), w: 0, cross: 0 };
-      l.w++; if (kinds[k] === "cross_layer") l.cross++; links.set(key, l);
-    }
-    if (!overviewLayout) overviewLayout = layoutForce(G, [...links.values()]);
+    groupLinks = computeGroupLinks();
+    if (!overviewLayout) overviewLayout = layoutForce(G, [...groupLinks.values()]);
     const P = overviewLayout;
-    const maxW = Math.max(1, ...[...links.values()].map(l => l.w));
-    for (const l of links.values()) {
-      el("path", { class: "edge" + (l.cross ? " cross_layer" : ""), d: `M${P[l.a][0]},${P[l.a][1]}L${P[l.b][0]},${P[l.b][1]}`,
-        stroke: l.cross ? "var(--e-cross_layer)" : "var(--e-injects)", "stroke-width": 0.6 + 4 * Math.sqrt(l.w / maxW) }, vp);
+    const maxW = Math.max(1, ...[...groupLinks.values()].map(l => l.w));
+    const edgesG = el("g", {}, vp), nodesG = el("g", {}, vp);
+    for (const l of groupLinks.values()) {
+      const d = `M${P[l.a][0]},${P[l.a][1]}L${P[l.b][0]},${P[l.b][1]}`;
+      el("path", { class: "edge" + (l.cross ? " cross_layer" : ""), d, "data-e": l.key,
+        stroke: l.cross ? "var(--e-cross_layer)" : "var(--e-injects)", "stroke-width": 0.6 + 4 * Math.sqrt(l.w / maxW) }, edgesG);
+      const hit = el("path", { class: "edge hit", d }, edgesG);
+      const tt = el("title", {}, hit); tt.textContent = `${G[l.a].label} ↔ ${G[l.b].label}: ${l.w} connection${l.w === 1 ? "" : "s"}`;
+      hit.addEventListener("click", () => { state.sel = { link: l }; showGroupLink(l); refreshHighlight(); });
+      hit.addEventListener("mouseenter", () => { hoverTarget = { link: l }; refreshHighlight(); });
+      hit.addEventListener("mouseleave", () => { hoverTarget = null; refreshHighlight(); });
     }
     const maxMembers = Math.max(1, ...G.map(g => g.members.length));
     for (const g of G) {
       if (!g.members.length) continue;
       const dom = Object.entries(g.roles).sort((a, b) => b[1] - a[1])[0][0];
       const r = 6 + 26 * Math.sqrt(g.members.length / maxMembers);
-      const node = el("g", { class: "group", transform: `translate(${P[g.i][0]},${P[g.i][1]})` }, vp);
+      const node = el("g", { class: "group", transform: `translate(${P[g.i][0]},${P[g.i][1]})`, "data-i": g.i }, nodesG);
       el("circle", { r, fill: color(dom) }, node);
       const t = el("text", { y: r + 4 + 11 / Math.min(1, state.k || 1), "text-anchor": "middle" }, node); t.textContent = g.label;
       const c = el("title", {}, node); c.textContent = `${g.key} — ${g.members.length} components`;
-      node.addEventListener("click", () => showGroup(g));
+      node.addEventListener("click", () => { state.sel = { group: g.i }; showGroup(g); refreshHighlight(); });
+      node.addEventListener("mouseenter", () => { hoverTarget = { group: g.i }; refreshHighlight(); });
+      node.addEventListener("mouseleave", () => { hoverTarget = null; refreshHighlight(); });
     }
     if (refit) {
       const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
-      const minX = Math.min(...xs) - 70, minY = Math.min(...ys) - 50;
-      const w = Math.max(...xs) + 70 - minX, h = Math.max(...ys) + 70 - minY;
-      fit(w, h);
-      state.tx -= minX * state.k; state.ty -= minY * state.k; apply();
+      const x0 = Math.min(...xs) - 70, y0 = Math.min(...ys) - 50;
+      fit(x0, y0, Math.max(...xs) + 70 - x0, Math.max(...ys) + 70 - y0);
+      if (!state.sel) panelIntro();
     }
-    notice("Each circle is a folder, sized by its components and coloured by their most common role. Click one, or search for a component.");
-    if (refit) panelIntro();
+    notice("Each circle is a folder, sized by its components and coloured by their most common role. Hover or click a circle or a line.");
+    refreshHighlight();
   }
 
-  function layoutForce(G, links) {
+  function layoutForce(Gs, links) {
     // Fruchterman-Reingold inside a fixed frame, so unlinked folders cannot drift away.
-    const n = G.length, Wd = 230 * Math.sqrt(n) + 200, Ht = 170 * Math.sqrt(n) + 150;
-    const P = G.map((_, i) => [Math.cos(i * 2.399) * Wd * 0.3 * Math.sqrt((i + 1) / n), Math.sin(i * 2.399) * Ht * 0.3 * Math.sqrt((i + 1) / n)]);
+    const n = Gs.length, Wd = 230 * Math.sqrt(n) + 200, Ht = 170 * Math.sqrt(n) + 150;
+    const P = Gs.map((_, i) => [Math.cos(i * 2.399) * Wd * 0.3 * Math.sqrt((i + 1) / n), Math.sin(i * 2.399) * Ht * 0.3 * Math.sqrt((i + 1) / n)]);
     const kk = 0.7 * Math.sqrt(Wd * Ht / Math.max(1, n));
     for (let it = 0; it < 500; it++) {
       const temp = 80 * (1 - it / 500) + 0.5, D = P.map(() => [0, 0]);
@@ -281,8 +380,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
     for (let i = 0; i < order.length; i++) {
       const u = order[i], d = dist.get(u); if (d >= state.depth) continue;
       const nexts = [];
-      if (state.dir !== "in") for (const [v, k] of out[u]) if (state.show[kinds[k]]) nexts.push(v);
-      if (state.dir !== "out") for (const [v, k] of inc[u]) if (state.show[kinds[k]]) nexts.push(v);
+      if (state.dir !== "in") for (const e of out[u]) if (state.show[kinds[e.k]]) nexts.push(e.t);
+      if (state.dir !== "out") for (const e of inc[u]) if (state.show[kinds[e.k]]) nexts.push(e.s);
       for (const v of nexts) if (!dist.has(v)) { dist.set(v, d + 1); order.push(v); if (order.length >= MAX) return [order, dist, true]; }
     }
     return [order, dist, false];
@@ -291,11 +390,11 @@ const DATA = /*__CODEMIND_DATA__*/null;
   function focusView(refit) {
     document.getElementById("btnFocus").classList.add("on"); document.getElementById("btnOverview").classList.remove("on");
     vp.textContent = "";
-    if (state.sel == null) { notice("Search for a component to see what it is connected to."); return; }
-    const [members, dist, capped] = neighbourhood(state.sel);
+    markers();
+    const [members, dist, capped] = neighbourhood(state.focus);
     const set = new Set(members);
     const cols = ROLES.map(([r, l]) => ({ r, l, items: members.filter(i => N[i].role === r) })).filter(c => c.items.length);
-    const W = 200, H = 26, GAPX = 110, GAPY = 8, TOP = 34;
+    const W = 200, H = 26, GAPX = 120, GAPY = 8, TOP = 34;
     const pos = new Map();
     cols.forEach((c, ci) => {
       c.items.sort((a, b) => (dist.get(a) - dist.get(b)) || N[a].name.localeCompare(N[b].name));
@@ -304,83 +403,156 @@ const DATA = /*__CODEMIND_DATA__*/null;
       c.items.forEach((i, ri) => pos.set(i, [x, TOP + ri * (H + GAPY)]));
     });
     const edgesG = el("g", {}, vp), nodesG = el("g", {}, vp);
-    for (const s of members) for (const [t, k] of out[s]) {
-      if (!set.has(t) || !state.show[kinds[k]]) continue;
+    for (const s of members) for (const e of out[s]) {
+      const t = e.t;
+      if (!set.has(t) || !state.show[kinds[e.k]]) continue;
       const [x1, y1] = pos.get(s), [x2, y2] = pos.get(t);
       let d;
-      if (x1 < x2) d = `M${x1 + W},${y1 + H / 2}C${x1 + W + GAPX / 2},${y1 + H / 2} ${x2 - GAPX / 2},${y2 + H / 2} ${x2},${y2 + H / 2}`;
-      else if (x1 > x2) d = `M${x1},${y1 + H / 2}C${x1 - GAPX / 2},${y1 + H / 2} ${x2 + W + GAPX / 2},${y2 + H / 2} ${x2 + W},${y2 + H / 2}`;
-      else { const bx = x1 + W + 30 + Math.abs(y2 - y1) * 0.15; d = `M${x1 + W},${y1 + H / 2}C${bx},${y1 + H / 2} ${bx},${y2 + H / 2} ${x2 + W},${y2 + H / 2}`; }
-      const p = el("path", { class: "edge " + kinds[k], d, stroke: `var(--e-${kinds[k]})`, "data-s": s, "data-t": t }, edgesG);
-      const tt = el("title", {}, p); tt.textContent = `${N[s].name} ${kinds[k].replace("_", "-")} ${N[t].name}`;
+      if (x1 < x2) d = `M${x1 + W},${y1 + H / 2}C${x1 + W + GAPX / 2},${y1 + H / 2} ${x2 - GAPX / 2},${y2 + H / 2} ${x2 - 2},${y2 + H / 2}`;
+      else if (x1 > x2) d = `M${x1},${y1 + H / 2}C${x1 - GAPX / 2},${y1 + H / 2} ${x2 + W + GAPX / 2},${y2 + H / 2} ${x2 + W + 2},${y2 + H / 2}`;
+      else { const bx = x1 + W + 30 + Math.abs(y2 - y1) * 0.15; d = `M${x1 + W},${y1 + H / 2}C${bx},${y1 + H / 2} ${bx},${y2 + H / 2} ${x2 + W + 2},${y2 + H / 2}`; }
+      el("path", { class: "edge " + kinds[e.k], d, stroke: `var(--e-${kinds[e.k]})`, "data-e": String(e.i), "marker-end": `url(#arrow-${kinds[e.k]})` }, edgesG);
+      const hit = el("path", { class: "edge hit", d }, edgesG);
+      const tt = el("title", {}, hit); tt.textContent = `${N[s].name} ${kindName(e.k)} ${N[t].name} — click for details`;
+      hit.addEventListener("click", ev => { ev.stopPropagation(); state.sel = { edge: e.i }; showEdge(e.i); refreshHighlight(); });
+      hit.addEventListener("mouseenter", () => { hoverTarget = { edge: e.i }; refreshHighlight(); });
+      hit.addEventListener("mouseleave", () => { hoverTarget = null; refreshHighlight(); });
     }
     for (const i of members) {
       const [x, y] = pos.get(i), n = N[i];
-      const g = el("g", { class: "node" + (i === state.sel ? " sel" : ""), transform: `translate(${x},${y})`, "data-i": i }, nodesG);
+      const g = el("g", { class: "node" + (i === state.focus ? " sel" : ""), transform: `translate(${x},${y})`, "data-i": i }, nodesG);
       el("rect", { width: W, height: H, rx: 5, stroke: color(n.role) }, g);
       el("rect", { width: 4, height: H, rx: 2, fill: color(n.role), stroke: "none" }, g);
       const t = el("text", { x: 11, y: H / 2 + 4 }, g); t.textContent = n.name.length > 26 ? n.name.slice(0, 25) + "…" : n.name;
-      const tt = el("title", {}, g); tt.textContent = `${n.name} (${n.type})\n${n.file}`;
-      g.addEventListener("click", () => focusOn(i));
-      g.addEventListener("mouseenter", () => hilite(i, true)); g.addEventListener("mouseleave", () => hilite(i, false));
+      const tt = el("title", {}, g); tt.textContent = `${n.name} (${n.type})\n${n.file}\nClick to select, double-click to explore from here`;
+      g.addEventListener("click", () => { state.sel = { node: i }; showNode(i); refreshHighlight(); });
+      g.addEventListener("dblclick", () => go(i));
+      g.addEventListener("mouseenter", () => { hoverTarget = { node: i }; refreshHighlight(); });
+      g.addEventListener("mouseleave", () => { hoverTarget = null; refreshHighlight(); });
     }
     if (refit) {
       const rows = Math.max(...cols.map(c => c.items.length));
-      fit(cols.length * (W + GAPX) - GAPX, TOP + rows * (H + GAPY));
+      fit(0, 0, cols.length * (W + GAPX) - GAPX, TOP + rows * (H + GAPY));
     }
     notice(capped ? `Showing the nearest ${MAX} components only. Lower the depth or turn off some connection kinds.` :
-      `${members.length} component${members.length === 1 ? "" : "s"} within ${state.depth} step${state.depth === 1 ? "" : "s"} of ${N[state.sel].name}. Click any box to move there.`);
-    showNode(state.sel);
-  }
-  function hilite(i, on) {
-    vp.querySelectorAll("path.edge").forEach(p => {
-      const touch = +p.dataset.s === i || +p.dataset.t === i;
-      p.classList.toggle("dim", on && !touch);
-    });
+      `${members.length} component${members.length === 1 ? "" : "s"} within ${state.depth} step${state.depth === 1 ? "" : "s"} of ${N[state.focus].name}. Hover to light up links, click a line to see why it exists.`);
+    const sel = state.sel || { node: state.focus };
+    if (sel.edge != null) showEdge(sel.edge); else showNode(sel.node != null ? sel.node : state.focus);
+    refreshHighlight();
   }
 
   // ── side panel ───────────────────────────────────────────────────────────
   const panel = document.getElementById("panel");
-  function item(i, k) {
-    return `<li data-i="${i}"><span class="dot" style="background:${color(N[i].role)}"></span>${esc(N[i].name)}<span class="k">${k}</span></li>`;
+  function item(i, k, edge) {
+    return `<li data-i="${i}"${edge != null ? ` data-edge="${edge}"` : ""}><span class="dot" style="background:${color(N[i].role)}"></span>${esc(N[i].name)}<span class="k">${k}</span></li>`;
   }
-  function wire() { panel.querySelectorAll("li[data-i]").forEach(li => li.onclick = () => focusOn(+li.dataset.i)); }
+  function wire() {
+    panel.querySelectorAll("li[data-i]").forEach(li => li.onclick = () => {
+      if (li.dataset.edge != null && state.view === "focus") { state.sel = { edge: +li.dataset.edge }; showEdge(+li.dataset.edge); refreshHighlight(); }
+      else go(+li.dataset.i);
+    });
+    panel.querySelectorAll("button[data-go]").forEach(b => b.onclick = () => go(+b.dataset.go));
+    panel.querySelectorAll("button[data-copy]").forEach(b => b.onclick = () => {
+      try { navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; } catch (e) { /* no clipboard */ }
+    });
+  }
+  const loc = (file, line) => line ? `${file}:${line}` : file;
   function panelIntro() {
     const top = N.map(n => n.i).sort((a, b) => degree[b] - degree[a]).slice(0, 15);
     panel.innerHTML = `<h2>${esc(DATA.project || "Project")}</h2><div class="meta">Scanned ${esc(DATA.scanned_at || "")}. Page made ${esc(DATA.generated_at)}.</div>` +
       `<h3>Most connected components</h3><ul>${top.map(i => item(i, degree[i] + " links")).join("")}</ul>` +
-      `<h3>About this page</h3><div class="meta">Drawn from .codemind/graph.json on this computer. Nothing is sent anywhere. Scroll to zoom, drag to move.</div>`;
+      `<h3>How to use</h3><div class="meta">Hover a circle or line to light up what it connects to. Click to keep it lit and see details. Search for a component to see everything around it. Scroll to zoom, drag to move, Back to return.</div>` +
+      `<h3>About this page</h3><div class="meta">Drawn from .codemind/graph.json on this computer. Nothing is sent anywhere.</div>`;
     wire();
   }
   function showGroup(g) {
     const m = g.members.slice().sort((a, b) => degree[b] - degree[a]);
+    const linked = [...groupLinks.values()].filter(l => l.a === g.i || l.b === g.i).sort((a, b) => b.w - a.w);
     panel.innerHTML = `<h2>${esc(g.label)}</h2><div class="meta">${esc(g.key)} · ${m.length} components</div>` +
+      (linked.length ? `<h3>Connected folders (${linked.length})</h3><ul>${linked.map(l => {
+        const other = G[l.a === g.i ? l.b : l.a];
+        return `<li data-link="${l.key}"><span class="dot" style="background:var(--other)"></span>${esc(other.label)}<span class="k">${l.w}${l.cross ? " · " + l.cross + " frontend→backend" : ""}</span></li>`;
+      }).join("")}</ul>` : "") +
       `<h3>Components</h3><ul>${m.slice(0, 300).map(i => item(i, N[i].type)).join("")}</ul>` +
       (m.length > 300 ? `<div class="meta">…and ${m.length - 300} more. Use search.</div>` : "");
+    wire();
+    panel.querySelectorAll("li[data-link]").forEach(li => li.onclick = () => {
+      const l = groupLinks.get(li.dataset.link); state.sel = { link: l }; showGroupLink(l); refreshHighlight();
+    });
+  }
+  function showGroupLink(l) {
+    const rows = l.edges.map(ei => E[ei]).sort((x, y) => (kinds[x.k] === "cross_layer" ? -1 : 0) - (kinds[y.k] === "cross_layer" ? -1 : 0));
+    panel.innerHTML = `<h2>${esc(G[l.a].label)} ↔ ${esc(G[l.b].label)}</h2><div class="meta">${l.w} connection${l.w === 1 ? "" : "s"} between these folders</div>` +
+      `<h3>Connections</h3><ul>${rows.slice(0, 200).map(e =>
+        `<li data-i="${e.s}"><span class="dot" style="background:var(--e-${kinds[e.k]})"></span>${esc(N[e.s].name)} → ${esc(N[e.t].name)}<span class="k">${kindName(e.k)}</span></li>`).join("")}</ul>` +
+      `<div class="hint">Click a row to explore from its first component.</div>`;
+    wire();
+  }
+  function evidenceHtml(e) {
+    const ev = EV[String(e.i)];
+    if (kinds[e.k] !== "cross_layer") {
+      return `<div class="ev">${esc(N[e.s].name)} <b>${kindName(e.k)}</b> ${esc(N[e.t].name)}` +
+        (ev && ev.method ? ` (method <code>${esc(ev.method)}</code>)` : "") +
+        `<div class="meta">${esc(N[e.s].file)}</div></div>`;
+    }
+    if (!ev || !ev.has_evidence) return `<div class="ev warn">This graph was made before CodeMind recorded why links exist. Run <code>codemind scan</code> again to see the call and route behind this link.</div>`;
+    const how = { template_input: "The frontend component passes the URL to a child component in its template.",
+      path_fragment: "Found by matching a path string in the frontend file to the route (weaker evidence).",
+      http_route: "" }[ev.via] || "";
+    return (how ? `<div class="hint">${esc(how)}</div>` : "") + ev.items.map(([cm, cp, cl, code, rm, rp, rl]) => {
+      const clash = cm !== "*" && rm !== "*" && cm !== rm;
+      return `<div class="ev">` +
+        `<div><span class="m">${esc(cm)}</span><code>${esc(cp)}</code></div>` +
+        `<div class="meta">${esc(N[e.s].name)} · ${esc(loc(N[e.s].file, cl))}</div>` +
+        (code ? `<div class="meta"><code>${esc(code)}</code></div>` : "") +
+        `<div style="margin:6px 0 2px">matches</div>` +
+        `<div><span class="m">${esc(rm)}</span><code>${esc(rp)}</code></div>` +
+        `<div class="meta">${esc(N[e.t].name)} · ${esc(loc(N[e.t].file, rl))}</div>` +
+        (clash ? `<div class="warn">HTTP methods differ: the frontend sends ${esc(cm)}, the route takes ${esc(rm)}.</div>` : "") +
+        `<button class="act" data-copy="${esc(loc(N[e.s].file, cl))}">Copy caller location</button><button class="act" data-copy="${esc(loc(N[e.t].file, rl))}">Copy route location</button>` +
+        `</div>`;
+    }).join("");
+  }
+  function showEdge(ei) {
+    const e = E[ei];
+    panel.innerHTML = `<h2>${esc(N[e.s].name)} → ${esc(N[e.t].name)}</h2><div class="meta">${kindName(e.k)}</div>` +
+      `<h3>Why this link exists</h3>` + evidenceHtml(e) +
+      `<button class="act" data-go="${e.s}">Explore ${esc(N[e.s].name)}</button><button class="act" data-go="${e.t}">Explore ${esc(N[e.t].name)}</button>`;
     wire();
   }
   function showNode(i) {
     const n = N[i];
-    const list = (arr, label) => {
-      const rows = arr.filter(([, k]) => state.show[kinds[k]]);
-      return rows.length ? `<h3>${label} (${rows.length})</h3><ul>${rows.slice(0, 200).map(([j, k]) => item(j, kinds[k].replace("_", "-"))).join("")}</ul>` : "";
+    const list = (arr, label, other) => {
+      // One row per neighbour, with every kind of link to it ("injects, calls").
+      const byOther = new Map();
+      for (const e of arr) {
+        if (!state.show[kinds[e.k]]) continue;
+        const row = byOther.get(e[other]) || { first: e.i, kinds: [] };
+        row.kinds.push(kindName(e.k)); byOther.set(e[other], row);
+      }
+      const rows = [...byOther.entries()];
+      return rows.length ? `<h3>${label} (${rows.length})</h3><ul>${rows.slice(0, 200).map(([j, r]) => item(j, r.kinds.join(", "), r.first)).join("")}</ul>` : "";
     };
     panel.innerHTML = `<h2>${esc(n.name)}</h2><div class="meta">${esc(n.type)} · ${esc(n.lang)}<br><code>${esc(n.file)}</code></div>` +
+      (i !== state.focus ? `<button class="act" data-go="${i}">Explore from here</button>` : "") +
+      `<button class="act" data-copy="${esc(n.file)}">Copy path</button>` +
       (n.extra.notes ? `<h3>Notes</h3><div>${esc(n.extra.notes)}</div>` : "") +
       (n.extra.routes ? `<h3>Serves</h3><div class="meta">${n.extra.routes.map(esc).join("<br>")}</div>` : "") +
       (n.extra.calls ? `<h3>Calls endpoints</h3><div class="meta">${n.extra.calls.map(esc).join("<br>")}</div>` : "") +
-      list(out[i], "Depends on") + list(inc[i], "Used by") +
-      (n.methods && n.methods.length ? `<h3>Methods (${n.methods.length})</h3><div class="meta">${n.methods.map(esc).join(", ")}</div>` : "");
+      list(out[i], "Depends on", "t") + list(inc[i], "Used by", "s") +
+      (n.methods && n.methods.length ? `<h3>Methods (${n.methods.length})</h3><div class="meta">${n.methods.map(esc).join(", ")}</div>` : "") +
+      `<div class="hint">Click a row to see why the link exists.</div>`;
     wire();
   }
 
-  function focusOn(i) { state.sel = i; state.view = "focus"; search.value = N[i].name; draw(true); }
   function draw(refit) { state.view === "overview" ? overview(refit) : focusView(refit); }
 
-  if (DATA.focus && byName.has(DATA.focus)) state.sel = byName.get(DATA.focus)[0];
-  else if (DATA.focus) state.view = "overview";
-  draw(true);
-  window.addEventListener("resize", () => draw(true));
+  if (DATA.focus && byName.has(DATA.focus) && !location.hash) {
+    history.replaceState(null, "", "#c=" + encodeURIComponent(DATA.focus) + "~" + byName.get(DATA.focus)[0]);
+  }
+  route();
+  let resizeTimer = null;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => draw(true), 150); });
 })();
 </script>
 </body>

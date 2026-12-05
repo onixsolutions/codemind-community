@@ -170,6 +170,21 @@ _TOOLS: list[Tool] = [
 ]
 
 
+# Tools offered to the AI client by default. Three benchmarks (156 runs, December 2026) showed
+# Claude Code using only get_connections, impact_analysis and trace_request; every listed tool
+# costs context on each turn, so the rest are hidden. They still answer if called, and
+# CODEMIND_ALL_TOOLS=1 lists them again.
+LISTED_TOOLS = ("get_connections", "impact_analysis", "trace_request", "find_components", "view_graph")
+
+
+def listed_tools() -> list[Tool]:
+    import os
+
+    if os.environ.get("CODEMIND_ALL_TOOLS", "").strip().lower() in ("1", "true", "yes"):
+        return _TOOLS
+    return [t for t in _TOOLS if t.name in LISTED_TOOLS]
+
+
 # ── Server ─────────────────────────────────────────────────────────────────────
 
 
@@ -224,7 +239,7 @@ def create_server(
 
     @server.list_tools()
     async def list_tools() -> list[Tool]:
-        return _TOOLS
+        return listed_tools()
 
     @server.call_tool()
     async def call_tool(

@@ -55,7 +55,17 @@ class TestToolList:
     def test_exactly_the_documented_tools(self) -> None:
         assert {t.name for t in _TOOLS} == EXPECTED_TOOLS
 
-    def test_server_lists_them(self, graph: CodeGraph, codemind_dir: Path) -> None:
+    def test_server_lists_the_useful_ones(self, graph: CodeGraph, codemind_dir: Path, monkeypatch) -> None:
+        monkeypatch.delenv("CODEMIND_ALL_TOOLS", raising=False)
+        server = create_server(graph, codemind_dir)
+        result = asyncio.run(server.request_handlers[types.ListToolsRequest](
+            types.ListToolsRequest(method="tools/list")
+        ))
+        assert {t.name for t in result.root.tools} == {
+            "get_connections", "impact_analysis", "trace_request", "find_components", "view_graph"}
+
+    def test_all_tools_on_request(self, graph: CodeGraph, codemind_dir: Path, monkeypatch) -> None:
+        monkeypatch.setenv("CODEMIND_ALL_TOOLS", "1")
         server = create_server(graph, codemind_dir)
         result = asyncio.run(server.request_handlers[types.ListToolsRequest](
             types.ListToolsRequest(method="tools/list")
