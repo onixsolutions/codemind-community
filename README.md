@@ -116,9 +116,8 @@ CodeMind checks the graph for problems and gives each one its location and a sug
 - **HTTP method mismatches** (the frontend sends DELETE, the route only takes GET), which fail with
   405.
 - **Two handlers for the same route**, which Spring refuses at startup.
-- **Circular injection** (Spring and Angular both fail on it).
-- **Controllers that use repositories directly**, and controllers no frontend code calls (shown
-  with `--all`, since another client may use them).
+- **Circular injection** between Spring or Angular beans (both fail on it).
+- **Controllers no frontend code calls** (shown with `--all`, since another client may use them).
 
 ```bash
 codemind issues          # problems, with file:line and a fix for each
@@ -131,6 +130,30 @@ the Issues button lists the same findings on the graph, each with a **Copy fix r
 paste it into Claude Code to make the change. Claude can also ask for them itself through the
 `find_issues` tool.
 
+## A refactoring plan: `codemind refactor`
+
+Separate from issues (things that are broken), CodeMind suggests how to improve the way
+components are connected, as an ordered plan. Each suggestion says why, lists the steps, shows
+the evidence (file:line) and names the components to check afterwards:
+
+1. **Cycles**, with the lightest link to cut and the exact calls it carries.
+2. **Dependencies that are injected but never used.**
+3. **Controllers that use repositories**, pointing at the service that should own the work
+   (preferably one the controller already injects).
+4. **UI components that make HTTP calls themselves**, pointing at the service that already calls
+   that API.
+5. **Classes doing several jobs:** when a class has many dependencies and its methods fall into
+   groups that use different ones, CodeMind lists the groups and where each could move.
+
+```bash
+codemind refactor          # the plan, in the order to do it
+codemind refactor --json
+```
+
+Only what the graph shows is suggested; naming, method length and style are left to you. In
+`codemind view` the Refactor button shows the plan on the graph with a **Copy refactor request**
+button for each step, and assistants get it through `find_issues(refactor=true)`.
+
 ## The MCP tools
 
 Once connected, Claude Code (or any MCP-compatible tool) is offered six tools:
@@ -141,7 +164,7 @@ Once connected, Claude Code (or any MCP-compatible tool) is offered six tools:
 | `impact_analysis(component)` | Everything that breaks if this component changes, sorted by distance. |
 | `trace_request(path)` | The frontend classes that call an HTTP path and the backend controller that serves it. |
 | `find_components(query)` | Free-text search across names, packages and method names. |
-| `find_issues(component?)` | Problems with file:line and a suggested fix (see `codemind issues`). |
+| `find_issues(component?, refactor?)` | Problems with file:line and a suggested fix (see `codemind issues`); with `refactor`, the refactoring plan. |
 | `view_graph(component?)` | Opens the interactive picture of the graph in the browser (see `codemind view`). |
 
 Seven more tools exist but are not offered by default: `find_for_task`, `get_pattern`,

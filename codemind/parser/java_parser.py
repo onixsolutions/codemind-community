@@ -250,7 +250,11 @@ def _strip_generics(type_str: str) -> str:
 
 
 def _field_map(body, src: bytes) -> dict[str, str]:
-    """``{variable_name → type_name}`` for @Autowired / @Inject / final fields."""
+    """``{variable_name → type_name}`` for @Autowired / @Inject / final fields.
+
+    Final fields cover Lombok's ``@RequiredArgsConstructor`` (Spring injects them through the
+    generated constructor). Static fields and fields with an initializer are not injected.
+    """
     if body is None:
         return {}
     result: dict[str, str] = {}
@@ -258,21 +262,26 @@ def _field_map(body, src: bytes) -> dict[str, str]:
         if child.type != "field_declaration":
             continue
         mods = _get_modifiers(child)
-        is_autowired = is_final = False
+        is_autowired = is_final = is_static = False
         if mods:
             for mc in mods.children:
                 if mc.type in ("marker_annotation", "annotation"):
                     ann = _child_text(mc, "name", src)
-                    if ann in ("Autowired", "Inject"):
+                    if ann in ("Autowired", "Inject", "Resource"):
                         is_autowired = True
-                elif mc.type == "modifier" and _text(mc, src) == "final":
-                    is_final = True
-        if not is_autowired and not is_final:
+                else:
+                    # Newer grammars label each keyword by itself ("final"); older ones "modifier".
+                    word = _text(mc, src)
+                    is_final = is_final or word == "final"
+                    is_static = is_static or word == "static"
+        if is_static or (not is_autowired and not is_final):
             continue
         type_node = child.child_by_field_name("type")
         decl = child.child_by_field_name("declarator")
         if not type_node or not decl:
             continue
+        if decl.child_by_field_name("value") is not None and not is_autowired:
+            continue  # private final Map<..> cache = new HashMap<>(): not injected
         type_name = _strip_generics(_text(type_node, src))
         var_node = decl.child_by_field_name("name")
         if var_node:
@@ -335,6 +344,90 @@ def _call_edges(
 
     walk(body)
     return edges
+
+
+def _dependency_use(body, src: bytes, field_map: dict[str, str]) -> dict:
+    """Which methods use which injected dependency, and what they call on it.
+
+    ``{"methods": {method: [type, ...]}, "calls": {type: {"methods": [...], "line": n, "sites": n}}}``.
+    Used to suggest how to split a class with many dependencies, and which link of a cycle is
+    cheapest to cut. Only calls made through the field are counted.
+    """
+    if body is None or not field_map:
+        return {}
+    methods: dict[str, set[str]] = {}
+    calls: dict[str, dict] = {}
+
+    def walk(n, owner: str) -> None:  # noqa: ANN001
+        if n.type == "method_invocation":
+            obj, name = n.child_by_field_name("object"), n.child_by_field_name("name")
+            if obj is not None and name is not None:
+                receiver = _text(obj, src).rsplit(".", 1)[-1] if _text(obj, src).startswith("this.") \
+                    else _text(obj, src)
+                target = field_map.get(receiver)
+                if target and target not in _SKIP:
+                    methods.setdefault(owner, set()).add(target)
+                    c = calls.setdefault(target, {"methods": set(), "line": n.start_point[0] + 1, "sites": 0})
+                    c["methods"].add(_text(name, src))
+                    c["sites"] += 1
+        for child in n.children:
+            walk(child, owner)
+
+    for child in body.children:
+        if child.type in ("method_declaration", "constructor_declaration"):
+            n = child.child_by_field_name("name")
+            walk(child, _text(n, src) if n is not None else "<init>")
+    def simple(name: str) -> str:
+        return name.rsplit(".", 1)[-1]
+
+    return {
+        "methods": {m: sorted({simple(x) for x in ts}) for m, ts in methods.items()},
+        "calls": {simple(k): {**v, "methods": sorted(v["methods"])} for k, v in calls.items()},
+    }
+
+
+def _unused_private_fields(body, src: bytes, field_map: dict[str, str]) -> list[str]:
+    """Types of private injected fields that nothing in the class reads or calls.
+
+    The declaration, constructor parameters and ``this.x = x`` assignments do not count as use.
+    Non-private fields are skipped: a subclass may use them.
+    """
+    if body is None or not field_map:
+        return []
+    private: set[str] = set()
+    for child in body.children:
+        if child.type != "field_declaration":
+            continue
+        mods = _get_modifiers(child)
+        if mods is None or not any(_text(m, src) == "private" for m in mods.children):
+            continue
+        decl = child.child_by_field_name("declarator")
+        name = decl.child_by_field_name("name") if decl is not None else None
+        if name is not None and _text(name, src) in field_map:
+            private.add(_text(name, src))
+    if not private:
+        return []
+    used: set[str] = set()
+
+    def walk(n) -> None:  # noqa: ANN001
+        if n.type in ("field_declaration", "formal_parameters"):
+            return
+        if n.type == "assignment_expression":
+            left, right = n.child_by_field_name("left"), n.child_by_field_name("right")
+            copy = (right is not None and right.type == "identifier" and left is not None
+                    and _text(left, src).removeprefix("this.") == _text(right, src))
+            if right is not None and not copy:  # this.x = x copies a parameter; y = x reads x
+                walk(right)
+            return
+        if n.type == "identifier":
+            text = _text(n, src)
+            if text in private:
+                used.add(text)
+        for c in n.children:
+            walk(c)
+
+    walk(body)
+    return sorted({field_map[f] for f in private - used})
 
 
 # ── Parser ────────────────────────────────────────────────────────────────────
@@ -440,5 +533,11 @@ class JavaParser(BaseParser):
             ))
 
         edges.extend(_call_edges(body, src, node_id, combined))
+        use = _dependency_use(body, src, combined)
+        unused = [u for u in _unused_private_fields(body, src, fmap) if u not in _SKIP and u[:1].isupper()]
+        if unused:
+            use = {**use, "unused": unused}
+        if use.get("calls") or unused:
+            g_node.metadata["dependency_use"] = use
 
         return g_node, edges

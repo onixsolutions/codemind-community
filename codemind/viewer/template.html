@@ -91,6 +91,9 @@ header button.issues-btn { border-radius: 6px; }
 header button.issues-btn.has { border-color: var(--accent); color: var(--accent); }
 .sev { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 3px; color: #fff; margin-right: 6px; }
 .sev.error { background: #b91c1c; } .sev.warning { background: #b45309; } .sev.info { background: #6b7280; }
+.sev.small { background: #15803d; } .sev.medium { background: #2563eb; } .sev.large { background: #7c3aed; }
+aside ol.steps { padding-left: 18px; margin: 6px 0; } aside ol.steps li { display: list-item; margin: 4px 0; cursor: default; }
+aside ol.steps li:hover { background: none; }
 .sure { font-size: 11px; color: var(--muted); margin-left: 4px; }
 aside li.issue { display: block; }
 aside .fix { background: var(--hover); border-radius: 6px; padding: 8px; margin: 8px 0; }
@@ -111,6 +114,7 @@ aside .fix { background: var(--hover); border-radius: 6px; padding: 8px; margin:
   <span class="stats" id="stats"></span>
   <div class="seg"><button id="btnOverview" class="on">Overview</button><button id="btnFocus">Component</button></div>
   <button id="btnIssues" class="issues-btn">Issues</button>
+  <button id="btnRefactor" class="issues-btn">Refactor</button>
   <input type="search" id="search" placeholder="Find a component…" list="names" autocomplete="off">
   <datalist id="names"></datalist>
   <div class="controls" id="controls"></div>
@@ -140,6 +144,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const nodeIssues = N.map(() => []);
   ISS.forEach((iss, k) => iss.nodes.forEach(i => nodeIssues[i].push(k)));
   const serious = i => nodeIssues[i].some(k => ISS[k].severity !== "info");
+  const REF = DATA.refactorings || [];
+  const nodeRefs = N.map(() => []);
+  REF.forEach((r, k) => r.nodes.forEach(i => nodeRefs[i].push(k)));
 
   const ROLES = [
     ["ui", "UI components"], ["fe", "Frontend services"], ["ctl", "Controllers"], ["svc", "Services"],
@@ -201,14 +208,21 @@ const DATA = /*__CODEMIND_DATA__*/null;
   btnIssues.classList.toggle("has", seriousCount > 0);
   btnIssues.title = `${ISS.length} finding(s), ${ISS.length - seriousCount} informational`;
   btnIssues.onclick = () => { state.sel = null; showIssues(false); refreshHighlight(); };
+  const btnRefactor = document.getElementById("btnRefactor");
+  btnRefactor.textContent = `Refactor (${REF.length})`;
+  btnRefactor.title = "Suggestions for how components are connected, in the order to do them";
+  btnRefactor.onclick = () => { state.sel = null; showRefactors(); refreshHighlight(); };
   document.getElementById("legend").innerHTML = ROLES.map(([r, l]) =>
     `<div><span class="dot" style="background:${color(r)}"></span>${l}</div>`).join("") +
     `<div style="margin-top:6px">Hover to light up links · click to keep · double-click to explore</div>`;
 
   // ── navigation through the URL, so Back and Forward work ─────────────────
   function setHash(h) { if (location.hash.slice(1) !== h) location.hash = h; else route(); }
-  let pendingIssue = null;
-  function go(i, issue) { pendingIssue = issue == null ? null : issue; setHash("c=" + encodeURIComponent(N[i].name) + "~" + i); }
+  let pendingIssue = null, pendingRef = null;
+  function go(i, issue, ref) {
+    pendingIssue = issue == null ? null : issue; pendingRef = ref == null ? null : ref;
+    setHash("c=" + encodeURIComponent(N[i].name) + "~" + i);
+  }
   function route() {
     const h = decodeURIComponent(location.hash.slice(1));
     const m = h.match(/^c=(.*?)(?:~(\d+))?$/);
@@ -295,8 +309,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
       if (target.link != null) return lightUp(new Set([target.link.a, target.link.b]), new Set([target.link.key]));
       return lightUp(null, null);
     }
-    if (target.issue != null) {
-      const nodes = new Set(ISS[target.issue].nodes), edges = new Set();
+    if (target.issue != null || target.refactor != null) {
+      const nodes = new Set(target.issue != null ? ISS[target.issue].nodes : REF[target.refactor].nodes), edges = new Set();
       for (const i of nodes) for (const e of out[i]) if (nodes.has(e.t)) edges.add(String(e.i));
       return lightUp(nodes, edges);
     }
@@ -417,9 +431,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
     vp.textContent = "";
     markers();
     const [members, dist, capped] = neighbourhood(state.focus);
-    if (pendingIssue != null) {
-      for (const i of ISS[pendingIssue].nodes) if (!dist.has(i)) { dist.set(i, state.depth + 1); members.push(i); }
-    }
+    const extra = pendingIssue != null ? ISS[pendingIssue].nodes : pendingRef != null ? REF[pendingRef].nodes : [];
+    for (const i of extra) if (!dist.has(i)) { dist.set(i, state.depth + 1); members.push(i); }
     const set = new Set(members);
     const cols = ROLES.map(([r, l]) => ({ r, l, items: members.filter(i => N[i].role === r) })).filter(c => c.items.length);
     const W = 200, H = 26, GAPX = 120, GAPY = 8, TOP = 34;
@@ -467,8 +480,10 @@ const DATA = /*__CODEMIND_DATA__*/null;
     notice(capped ? `Showing the nearest ${MAX} components only. Lower the depth or turn off some connection kinds.` :
       `${members.length} component${members.length === 1 ? "" : "s"} within ${state.depth} step${state.depth === 1 ? "" : "s"} of ${N[state.focus].name}. Hover to light up links, click a line to see why it exists.`);
     if (pendingIssue != null) { state.sel = { issue: pendingIssue }; pendingIssue = null; }
+    if (pendingRef != null) { state.sel = { refactor: pendingRef }; pendingRef = null; }
     const sel = state.sel || { node: state.focus };
     if (sel.issue != null) showIssue(sel.issue);
+    else if (sel.refactor != null) showRefactor(sel.refactor);
     else if (sel.edge != null) showEdge(sel.edge); else showNode(sel.node != null ? sel.node : state.focus);
     refreshHighlight();
   }
@@ -590,6 +605,42 @@ const DATA = /*__CODEMIND_DATA__*/null;
     wire();
     document.getElementById("backToIssues").onclick = () => { state.sel = null; showIssues(false); refreshHighlight(); };
   }
+  function refRow(k) {
+    const r = REF[k];
+    return `<li class="issue" data-ref="${k}"><b>${k + 1}.</b> ${sevLabel(r.effort)}${esc(r.title)}</li>`;
+  }
+  function wireRefs() {
+    panel.querySelectorAll("li[data-ref]").forEach(li => li.onclick = () => {
+      const k = +li.dataset.ref; go(REF[k].nodes[0], null, k);
+    });
+  }
+  function showRefactors() {
+    panel.innerHTML = `<h2>Refactoring plan</h2><div class="meta">${REF.length} suggestion(s), in the order to do them: ` +
+      `cycles first, splits last. These are improvements, not errors. Click one to see it on the graph.</div>` +
+      (REF.length ? `<ul>${REF.map((_, k) => refRow(k)).join("")}</ul>` :
+        `<div class="hint">Nothing to suggest: no cycles, unused dependencies, layer shortcuts or classes doing several jobs.</div>`) +
+      `<h3>What is checked</h3><div class="meta">Dependency cycles and the lightest link to cut; injected dependencies that are never used; ` +
+      `controllers that use repositories; UI components that make HTTP calls; classes whose methods fall into groups using separate dependencies. ` +
+      `Only what the graph shows is suggested; naming and method length are left to you.</div>`;
+    wireRefs();
+  }
+  function showRefactor(k) {
+    const r = REF[k];
+    panel.innerHTML = `<h2>${k + 1}. ${esc(r.title)}</h2><div>${sevLabel(r.effort)}<span class="sure">effort</span></div>` +
+      `<p>${esc(r.why)}</p><h3>Steps</h3><ol class="steps">${r.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` +
+      `<h3>Evidence</h3>` + r.evidence.map(e => {
+        const where = e.line ? `${e.file}:${e.line}` : e.file;
+        return `<div class="ev"><b>${esc(e.component)}</b>${e.note ? ` <span class="meta">${esc(e.note)}</span>` : ""}` +
+          `<div class="meta">${esc(where)}</div><button class="act" data-copy="${esc(where)}">Copy location</button></div>`;
+      }).join("") +
+      (r.affected.length ? `<h3>Check afterwards (${r.affected.length})</h3><div class="meta">${r.affected.slice(0, 20).map(esc).join(", ")}</div>` : "") +
+      `<button class="act" data-copy="${esc(r.request)}">Copy refactor request</button>` +
+      `<div class="hint">Paste it into Claude Code to make the change, run the tests, then <code>codemind scan</code> and reload this page.</div>` +
+      r.nodes.map(i => `<button class="act" data-go="${i}">Explore ${esc(N[i].name)}</button>`).join("") +
+      `<button class="act" id="backToRefs">Whole plan</button>`;
+    wire();
+    document.getElementById("backToRefs").onclick = () => { state.sel = null; showRefactors(); refreshHighlight(); };
+  }
   function showEdge(ei) {
     const e = E[ei];
     panel.innerHTML = `<h2>${esc(N[e.s].name)} → ${esc(N[e.t].name)}</h2><div class="meta">${kindName(e.k)}</div>` +
@@ -612,6 +663,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     };
     panel.innerHTML = `<h2>${esc(n.name)}</h2><div class="meta">${esc(n.type)} · ${esc(n.lang)}<br><code>${esc(n.file)}</code></div>` +
       (nodeIssues[i].length ? `<h3>Issues (${nodeIssues[i].length})</h3><ul>${nodeIssues[i].map(issueRow).join("")}</ul>` : "") +
+      (nodeRefs[i].length ? `<h3>Refactoring (${nodeRefs[i].length})</h3><ul>${nodeRefs[i].map(refRow).join("")}</ul>` : "") +
       (i !== state.focus ? `<button class="act" data-go="${i}">Explore from here</button>` : "") +
       `<button class="act" data-copy="${esc(n.file)}">Copy path</button>` +
       (n.extra.notes ? `<h3>Notes</h3><div>${esc(n.extra.notes)}</div>` : "") +
@@ -622,6 +674,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       `<div class="hint">Click a row to see why the link exists.</div>`;
     wire();
     wireIssues();
+    wireRefs();
   }
 
   function draw(refit) { state.view === "overview" ? overview(refit) : focusView(refit); }

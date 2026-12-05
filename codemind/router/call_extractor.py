@@ -747,6 +747,7 @@ _URLISH_NAME = r"\w*(?:url|uri|endpoint|api|path|href)\w*"
 _TEMPLATE_BINDING_RE = re.compile(
     rf'\[({_URLISH_NAME})\]\s*=\s*"([^"]+)"|\s({_URLISH_NAME})\s*=\s*"(/[^"]*)"', re.IGNORECASE
 )
+_PAGE_LINK_ATTRS = {"href", "xlink:href", "routerlink", "src", "srcset", "action"}
 _TEMPLATE_URL_RE = re.compile(r'templateUrl\s*:\s*[`"\']([^`"\']+)[`"\']')
 _INLINE_TEMPLATE_RE = re.compile(r'\btemplate\s*:\s*`([^`]*)`', re.DOTALL)
 _PATH_CONST_RE = re.compile(
@@ -791,7 +792,9 @@ def _template_passed_urls(source: str, src_path: Path) -> list[str]:
             constants.update(parsed_once("path-constants", imported_file, _path_constants_in))
 
     paths: list[str] = []
-    for bound_name, expr, _plain_name, literal in _TEMPLATE_BINDING_RE.findall(template):
+    for bound_name, expr, plain_name, literal in _TEMPLATE_BINDING_RE.findall(template):
+        if (bound_name or plain_name).lower() in _PAGE_LINK_ATTRS:
+            continue  # <a href="/terms">: a page link, not a request this code makes
         value: str | None = literal or None
         if bound_name:
             expr = expr.strip()

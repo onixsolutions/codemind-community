@@ -23,6 +23,18 @@ All notable changes to CodeMind are documented here.
   injection, controllers using repositories directly, controllers no frontend code calls. Findings
   that depend on code CodeMind could not read are marked "check" and say why. Also an Issues panel
   on the graph page with a "Copy fix request" button, and a `find_issues` tool for assistants.
+- **`codemind refactor`: a refactoring plan for how components are connected.** Cycles with the
+  lightest link to cut, injected dependencies never used, controllers using repositories (pointing
+  at the service that should own the work), UI components making HTTP calls, and classes whose
+  methods fall into separate groups, each with steps, evidence and what to check afterwards. Also
+  a Refactor panel on the graph page with "Copy refactor request", and `find_issues(refactor=true)`.
+  Controllers using repositories moved here from issues; injection cycles are issues only between
+  Spring or Angular beans.
+- **Injection written with Lombok or `inject()` is read.** `private final` fields (Lombok's
+  `@RequiredArgsConstructor`) and Angular's `inject(X)` were not recorded, so on projects written
+  that way most connections were missing from the graph, and from impact analysis. On one real
+  project the recorded injections went from 10 to 156.
+- **Template page links are not API calls:** `<a href="/terms">` was read as a request.
 - **Better reading of real projects:** controllers that inherit their handlers from a generic parent
   or an interface (`RoleResource extends CrudResource<Role>`); Java classes that extend or implement
   generic types (`extends Base<T>` was recorded with no parent); `http.request('POST', url)`; query

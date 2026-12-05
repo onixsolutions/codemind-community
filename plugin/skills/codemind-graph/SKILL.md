@@ -21,6 +21,7 @@ about structure.
 | "What does X use?" / "Who uses X?" | `get_connections(component)` | Its dependencies, its dependents, and any frontend or backend counterpart. |
 | A URL, an endpoint, a failing API call | `trace_request(path)` | The frontend classes that call the path and the backend controller that serves it. |
 | "Where is the thing about …?" | `find_components(query)` | Components matching free text. |
+| The user asks how to improve or restructure the code | `find_issues(component, refactor=true)` | An ordered refactoring plan with evidence; suggestions, not errors. |
 | Looking for bugs, or before a release | `find_issues(component)` | Calls to routes that do not exist, HTTP method mismatches, duplicate routes, circular injection — each with file:line and a suggested fix. Findings marked "check" depend on code CodeMind could not read; confirm before changing anything. |
 | The user wants to see the structure | `view_graph(component)` | Opens an interactive picture in their browser. |
 

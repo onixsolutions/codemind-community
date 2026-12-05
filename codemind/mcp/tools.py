@@ -736,15 +736,27 @@ def tool_view_graph(graph: CodeGraph, codemind_dir: Path, component: str = "",
     )
 
 
-def tool_find_issues(graph: CodeGraph, component: str = "") -> ToolResult:
-    """Problems in the graph, optionally only those involving one component."""
+def tool_find_issues(graph: CodeGraph, component: str = "", refactor: bool = False) -> ToolResult:
+    """Problems in the graph (or, with *refactor*, a refactoring plan), optionally for one component."""
     from codemind.analysis.issues import blind_spots, find_issues
 
-    found = find_issues(graph)
+    node = None
     if component:
         node = graph.resolve(component)
         if node is None:
             return _failed("not_found", f"Component `{component}` not found in the graph.", query=component)
+    if refactor:
+        from codemind.analysis.refactor import find_refactorings
+
+        plan = [r for r in find_refactorings(graph) if node is None or node.id in r.components]
+        lines = [f"## Refactoring plan: {len(plan)} step(s), in the order to do them"
+                 + (f", involving `{component}`" if component else "")]
+        for k, r in enumerate(plan[:40], 1):
+            lines.append(f"{k}. **{r.title}** ({r.effort}). {r.why}")
+            lines += [f"   - {s}" for s in r.steps]
+        return _ok("\n".join(lines), refactorings=[r.to_dict() for r in plan[:40]], total=len(plan))
+    found = find_issues(graph)
+    if node is not None:
         found = [i for i in found if node.id in i.components]
     lines = [f"## {len(found)} issue(s)" + (f" involving `{component}`" if component else "")]
     for i in found[:60]:

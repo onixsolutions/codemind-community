@@ -116,7 +116,7 @@ def test_circular_injection_is_reported_once_with_the_path() -> None:
     g = CodeGraph.empty("p")
     for name in ("A", "B", "C", "D"):
         g.add_node(GraphNode(id=f"x.{name}", name=name, type="service", language="java", package="x",
-                             file=f"{name}.java"))
+                             file=f"{name}.java", annotations=["Service"]))
     for s, t in (("A", "B"), ("B", "C"), ("C", "A"), ("C", "D")):
         g.add_edge(GraphEdge(f"x.{s}", f"x.{t}", "injects"))
     [issue] = [i for i in find_issues(g) if i.kind == "dependency_cycle"]

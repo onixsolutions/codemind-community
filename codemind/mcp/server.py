@@ -149,8 +149,9 @@ _TOOLS: list[Tool] = [
     _tool(
         "find_issues",
         "Problems in the code structure (calls to missing routes, HTTP method mismatches, duplicate "
-        "routes, circular injection), each with file:line and a suggested fix.",
-        {"component": _text("Optional: only issues involving this component.")}, [],
+        "routes, circular injection), each with file:line and a fix. refactor=true: a refactoring plan instead.",
+        {"component": _text("Optional: only those involving this component."),
+         "refactor": {"type": "boolean", "description": "Refactoring suggestions instead of problems."}}, [],
     ),
     _tool(
         "view_graph",
@@ -289,7 +290,7 @@ def create_server(
             elif name == "index_file":
                 text = tool_index_file(graph, codemind_dir, arguments.get("path", ""))
             elif name == "find_issues":
-                text = tool_find_issues(graph, arguments.get("component", ""))
+                text = tool_find_issues(graph, arguments.get("component", ""), bool(arguments.get("refactor")))
             elif name == "view_graph":
                 text = tool_view_graph(graph, codemind_dir, arguments.get("component", ""))
             elif name == "add_component":

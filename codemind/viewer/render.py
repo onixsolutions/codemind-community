@@ -158,6 +158,16 @@ def build_view_data(graph: CodeGraph) -> dict:
             "title": issue.title, "detail": issue.detail, "fix": issue.fix,
             "locations": issue.locations, "nodes": refs, "request": issue.fix_request(),
         })
+    from codemind.analysis.refactor import find_refactorings
+
+    refactorings = []
+    for r in find_refactorings(graph):
+        refs = [index[c] for c in r.components if c in index]
+        if refs:
+            refactorings.append({
+                "kind": r.kind, "title": r.title, "why": r.why, "steps": r.steps, "effort": r.effort,
+                "evidence": r.evidence, "affected": r.affected, "nodes": refs, "request": r.request(),
+            })
     keys = [k for k, _ in sorted(group_ids.items(), key=lambda kv: kv[1])]
     groups = [{"key": k, "label": lab} for k, lab in zip(keys, _labels(keys))]
     return {
@@ -169,6 +179,7 @@ def build_view_data(graph: CodeGraph) -> dict:
         "edges": edge_rows,
         "evidence": evidence,
         "issues": issues,
+        "refactorings": refactorings,
         "blind_spots": blind_spots(graph),
         "groups": groups,
         "stats": {

@@ -153,3 +153,11 @@ def test_issues_reach_the_page_with_their_components() -> None:
     assert names[issue["nodes"][0]] == "OrderService"
     assert "web/app/orders/order.service.ts:9" in issue["request"]
     assert "blind_spots" in data
+
+
+def test_refactorings_reach_the_page() -> None:
+    g = _graph()
+    data = build_view_data(g)
+    assert isinstance(data["refactorings"], list)
+    for r in data["refactorings"]:
+        assert r["nodes"] and r["request"].startswith("Refactor:")

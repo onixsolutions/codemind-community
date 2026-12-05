@@ -199,6 +199,126 @@ def _constructor_injects(body, src: bytes) -> dict[str, str]:
     return result
 
 
+def _inject_function_fields(body, src: bytes) -> dict[str, str]:
+    """``{field_name → type_name}`` for Angular's ``inject(X)`` (fields or constructor statements)."""
+    result: dict[str, str] = {}
+
+    def type_of_inject(value) -> str:  # noqa: ANN001
+        # inject(X), or a chain starting with it: inject(LoggerService).createLogger('x')
+        while value is not None and value.type in ("call_expression", "member_expression"):
+            fn = value.child_by_field_name("function")
+            if value.type == "call_expression" and fn is not None and _text(fn, src) == "inject":
+                break
+            value = fn if value.type == "call_expression" else value.child_by_field_name("object")
+        if value is None or value.type != "call_expression":
+            return ""
+        fn = value.child_by_field_name("function")
+        args = value.child_by_field_name("arguments")
+        if fn is None or _text(fn, src) != "inject" or args is None:
+            return ""
+        first = next((a for a in args.children if a.is_named), None)
+        return _text(first, src) if first is not None and first.type == "identifier" else ""
+
+    for child in body.children:
+        if child.type == "public_field_definition":
+            name = child.child_by_field_name("name")
+            type_name = type_of_inject(child.child_by_field_name("value"))
+            if name is not None and type_name:
+                result[_text(name, src)] = type_name
+        elif child.type == "method_definition":
+            n = child.child_by_field_name("name")
+            if n is None or _text(n, src) != "constructor":
+                continue
+            for assign in _find_all(child, "assignment_expression"):
+                left = assign.child_by_field_name("left")
+                type_name = type_of_inject(assign.child_by_field_name("right"))
+                if left is not None and type_name:
+                    result[_text(left, src).removeprefix("this.")] = type_name
+    return result
+
+
+def _dependency_use_ts(body, src: bytes, field_map: dict[str, str]) -> dict:
+    """Which methods use which injected dependency (same shape as the Java parser's)."""
+    if body is None or not field_map:
+        return {}
+    methods: dict[str, set[str]] = {}
+    calls: dict[str, dict] = {}
+
+    def walk(n, owner: str) -> None:  # noqa: ANN001
+        if n.type == "call_expression":
+            fn = n.child_by_field_name("function")
+            if fn is not None and fn.type == "member_expression":
+                obj, prop = fn.child_by_field_name("object"), fn.child_by_field_name("property")
+                if obj is not None and prop is not None:
+                    target = field_map.get(_text(obj, src).removeprefix("this."))
+                    if target and target not in _SKIP:
+                        methods.setdefault(owner, set()).add(target)
+                        c = calls.setdefault(target, {"methods": set(), "line": n.start_point[0] + 1, "sites": 0})
+                        c["methods"].add(_text(prop, src))
+                        c["sites"] += 1
+        for child in n.children:
+            walk(child, owner)
+
+    for child in body.children:
+        if child.type == "method_definition":
+            n = child.child_by_field_name("name")
+            walk(child, _text(n, src) if n is not None else "constructor")
+    def simple(name: str) -> str:
+        return name.rsplit(".", 1)[-1]
+
+    return {
+        "methods": {m: sorted({simple(x) for x in ts}) for m, ts in methods.items()},
+        "calls": {simple(k): {**v, "methods": sorted(v["methods"])} for k, v in calls.items()},
+    }
+
+
+def _unused_private_injections(body, src: bytes, names: dict[str, str]) -> list[str]:
+    """Types of private injected members nothing in the class uses (not for components: templates may)."""
+    private: set[str] = set()
+    for child in body.children:
+        if child.type == "public_field_definition" and child.child_by_field_name("name") is not None:
+            name = _text(child.child_by_field_name("name"), src)
+            if name in names and any(c.type == "accessibility_modifier" and _text(c, src) == "private"
+                                     for c in child.children):
+                private.add(name)
+        elif child.type == "method_definition" and child.child_by_field_name("name") is not None \
+                and _text(child.child_by_field_name("name"), src) == "constructor":
+            params = child.child_by_field_name("parameters")
+            for p in params.children if params is not None else []:
+                pattern = p.child_by_field_name("pattern")
+                if pattern is not None and _text(pattern, src) in names and any(
+                        c.type == "accessibility_modifier" and _text(c, src) == "private" for c in p.children):
+                    private.add(_text(pattern, src))
+    if not private:
+        return []
+    used: set[str] = set()
+
+    def walk(n, skip_params: bool) -> None:  # noqa: ANN001
+        if n.type == "public_field_definition":
+            value = n.child_by_field_name("value")
+            if value is not None:
+                walk(value, skip_params)
+            return
+        if n.type == "formal_parameters":
+            return
+        if n.type == "assignment_expression":
+            left, right = n.child_by_field_name("left"), n.child_by_field_name("right")
+            copy = (right is not None and right.type == "identifier" and left is not None
+                    and _text(left, src).removeprefix("this.") == _text(right, src))
+            if right is not None and not copy:  # this.x = x copies a parameter; y = x reads x
+                walk(right, skip_params)
+            return
+        if n.type in ("identifier", "property_identifier", "shorthand_property_identifier"):
+            text = _text(n, src)
+            if text in private:
+                used.add(text)
+        for c in n.children:
+            walk(c, skip_params)
+
+    walk(body, True)
+    return sorted({names[f] for f in private - used})
+
+
 def _call_edges_ts(
     body,
     src: bytes,
@@ -531,18 +651,30 @@ class TypeScriptParser(BaseParser):
 
         # Constructor injection
         inject_map = _constructor_injects(body, src) if body else {}
-        for param_name, type_name in inject_map.items():
-            if type_name and type_name not in _SKIP and type_name[0].isupper():
+        function_map = _inject_function_fields(body, src) if body else {}
+        injected: set[str] = set()
+        for param_name, type_name in [*inject_map.items(), *function_map.items()]:
+            if type_name and type_name not in _SKIP and type_name[0].isupper() and type_name not in injected:
+                injected.add(type_name)
                 edges.append(GraphEdge(
                     source=node_id,
                     target=type_name,
                     kind=EDGE_INJECTS,
-                    meta={"via": "constructor"},
+                    meta={"via": "constructor" if param_name in inject_map else "inject()"},
                 ))
+        inject_map = {**function_map, **inject_map}
 
         # Calls
         if body:
             edges.extend(_call_edges_ts(body, src, node_id, inject_map))
+            use = _dependency_use_ts(body, src, inject_map)
+            if ntype not in ("component", "directive", "pipe"):
+                unused = [u for u in _unused_private_injections(body, src, inject_map)
+                          if u not in _SKIP and u[:1].isupper()]
+                if unused:
+                    use = {**use, "unused": unused}
+            if use.get("calls") or use.get("unused"):
+                g_node.metadata["dependency_use"] = use
 
         # Project imports
         edges.extend(_import_edges(root, src, node_id, file_rel))

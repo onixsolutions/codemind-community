@@ -549,3 +549,16 @@ export class OrderService {
         [edge] = [e for e in graph.edges if e.kind == "cross_layer"]
         lines = {ev["call"]: ev["call_line"] for ev in edge.meta["evidence"]}
         assert lines["/api/orders/{*}"] == 8
+
+
+
+def test_page_links_in_a_template_are_not_requests(tmp_path) -> None:
+    """Found on a real project: <a href="/terms"> was read as an API call."""
+    from codemind.router.call_extractor import _template_passed_urls
+
+    comp = tmp_path / "reg.component.ts"
+    comp.write_text("@Component({ templateUrl: './reg.html' }) export class RegComponent {}", encoding="utf-8")
+    (tmp_path / "reg.html").write_text(
+        '<a href="/terms" target="_blank">Terms</a><img src="/assets/x.png">'
+        '<app-table apiUrl="/api/offers"></app-table>', encoding="utf-8")
+    assert _template_passed_urls(comp.read_text(), comp) == ["/api/offers"]

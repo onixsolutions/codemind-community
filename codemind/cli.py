@@ -1038,6 +1038,58 @@ def issues(
 
 
 @app.command()
+def refactor(
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
+    as_json: bool = typer.Option(False, "--json", help="Print the plan as JSON"),
+) -> None:
+    """Suggest how to improve the way components are connected, as an ordered plan.
+
+    Each suggestion says why, gives the steps, the evidence (file:line) and what depends on
+    the change: cycles and the lightest link to cut, dependencies that are never used,
+    controllers that use repositories, UI components making HTTP calls, and classes whose
+    methods fall into groups that could be separate classes. These are suggestions, not errors.
+
+    Examples:
+
+      codemind refactor
+
+      codemind refactor --json
+    """
+    from codemind.analysis.refactor import KINDS, find_refactorings
+    from codemind.graph.store import GraphStore
+
+    project = _get_project(path)
+    graph = GraphStore().load(project.codemind_dir)
+    if graph is None:
+        console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
+        raise typer.Exit(1)
+    plan = find_refactorings(graph)
+    if as_json:
+        _print_json({"ok": True, "refactorings": [r.to_dict() for r in plan]})
+        raise typer.Exit(0)
+    console.print()
+    if not plan:
+        console.print("  [green]✓[/green] Nothing to suggest: no cycles, unused dependencies, layer shortcuts or "
+                      "classes doing several jobs were found.")
+    for k, r in enumerate(plan, 1):
+        console.print(f"  [bold]{k}. {r.title}[/bold] [dim]({KINDS[r.kind].lower()}, {r.effort})[/dim]")
+        console.print(f"     [dim]{r.why}[/dim]")
+        for s in r.steps:
+            console.print(f"     • {s}")
+        for e in r.evidence[:3]:
+            where = f"{e['file']}:{e['line']}" if e.get("line") else e["file"]
+            console.print(f"     [dim]{where}" + (f" ({e['note']})" if e.get("note") else "") + "[/dim]")
+        if r.affected:
+            console.print(f"     [dim]Check afterwards: {', '.join(r.affected[:8])}"
+                          + (f" and {len(r.affected) - 8} more" if len(r.affected) > 8 else "") + "[/dim]")
+        console.print()
+    if plan:
+        console.print("  [dim]In order: cycles first, splits last. `codemind view` shows each on the graph "
+                      "with a request to copy into Claude Code.[/dim]")
+    console.print()
+
+
+@app.command()
 def view(
     component: str | None = typer.Argument(None, help="Start on this component instead of the overview"),
     path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),

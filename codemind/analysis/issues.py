@@ -50,7 +50,6 @@ KINDS = {
     "method_mismatch": "HTTP method differs between frontend and backend",
     "duplicate_route": "Two handlers for the same route",
     "dependency_cycle": "Circular dependency injection",
-    "controller_uses_repository": "Controller uses a repository directly",
     "uncalled_controller": "Controller no frontend code calls",
 }
 
@@ -287,8 +286,21 @@ def _duplicate_routes(graph: CodeGraph) -> list[Issue]:
     return issues
 
 
-def _cycles(graph: CodeGraph) -> list[Issue]:
-    """Strongly connected groups of components joined by injection."""
+_DI_ANNOTATIONS = {
+    "Service", "Component", "Repository", "Controller", "RestController", "Configuration",
+    "Named", "Singleton", "ApplicationScoped", "RequestScoped", "Injectable", "Directive", "Pipe",
+}
+
+
+def _managed(node: GraphNode) -> bool:
+    """Created by a DI container (Spring, CDI, Angular), so a cycle can stop it from starting."""
+    if node.language in _FRONTEND_LANGS:
+        return node.type in ("service", "component", "directive", "pipe") or bool(set(node.annotations) & _DI_ANNOTATIONS)
+    return bool(set(node.annotations) & _DI_ANNOTATIONS)
+
+
+def injection_groups(graph: CodeGraph) -> list[list[str]]:
+    """Strongly connected groups (two or more components) joined by injection."""
     adj: dict[str, list[str]] = {}
     for e in graph.edges:
         if e.kind == EDGE_INJECTS and e.source in graph.nodes and e.target in graph.nodes and e.source != e.target:
@@ -332,9 +344,23 @@ def _cycles(graph: CodeGraph) -> list[Issue]:
     for v in list(adj):
         if v not in index:
             strong(v)
+    return out
 
+
+def _cycles(graph: CodeGraph) -> list[Issue]:
+    """Injection cycles among container-managed components: these can stop the application starting.
+
+    Cycles among plain classes (``new Helper(this)``) are design problems, not failures; the
+    refactoring suggestions cover them.
+    """
+    adj: dict[str, list[str]] = {}
+    for e in graph.edges:
+        if e.kind == EDGE_INJECTS and e.source in graph.nodes and e.target in graph.nodes and e.source != e.target:
+            adj.setdefault(e.source, []).append(e.target)
     issues = []
-    for group in out:
+    for group in injection_groups(graph):
+        if not all(_managed(graph.nodes[i]) for i in group):
+            continue
         members = set(group)
         start = min(group, key=lambda i: graph.nodes[i].name)
         path = _cycle_path(adj, start, members)
@@ -346,8 +372,8 @@ def _cycles(graph: CodeGraph) -> list[Issue]:
             detail=("Angular fails at run time with a circular dependency error (NG0200)." if frontend else
                     "Spring Boot refuses circular constructor injection unless circular references are "
                     "allowed, and such cycles make both classes hard to change or test."),
-            fix=("Move what both need into a new class that neither depends on, or let one side react "
-                 "to an event instead of calling the other directly."),
+            fix=("Cut the lightest link in the cycle; the refactor plan (`codemind refactor`) names it "
+                 "and the calls it carries."),
             locations=[_loc(graph.nodes[i]) for i in path[:-1]],
             components=path[:-1],
         ))
@@ -371,24 +397,6 @@ def _cycle_path(adj: dict[str, list[str]], start: str, members: set[str]) -> lis
                 prev[w] = v
                 queue.append(w)
     return [start, start]
-
-
-def _controllers_using_repositories(graph: CodeGraph) -> list[Issue]:
-    issues = []
-    for e in graph.edges:
-        if e.kind != EDGE_INJECTS:
-            continue
-        src, dst = graph.nodes.get(e.source), graph.nodes.get(e.target)
-        if src and dst and src.type == "controller" and dst.type == "repository":
-            issues.append(Issue(
-                kind="controller_uses_repository", severity="info", confidence="high",
-                title=f"{src.name} uses {dst.name} directly",
-                detail="Business rules then live in the controller and cannot be reused by other entry points.",
-                fix=f"Move the data access in {src.name} into a service, and inject the service instead.",
-                locations=[_loc(src), _loc(dst)],
-                components=[src.id, dst.id],
-            ))
-    return issues
 
 
 def _uncalled_controllers(graph: CodeGraph) -> list[Issue]:
@@ -429,7 +437,6 @@ def find_issues(graph: CodeGraph) -> list[Issue]:
         issues += _duplicate_routes(graph)
         issues += _uncalled_controllers(graph)
     issues += _cycles(graph)
-    issues += _controllers_using_repositories(graph)
     issues.sort(key=lambda i: (SEVERITY_ORDER[i.severity], i.confidence != "high", i.kind, i.title))
     find_issues.last_unreadable = unreadable  # type: ignore[attr-defined]
     return issues
