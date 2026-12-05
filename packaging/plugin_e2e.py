@@ -95,7 +95,15 @@ def main() -> None:
         project.mkdir()
         (project / "a.py").write_text("class A:\n    pass\n", encoding="utf-8")
 
-        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(root / "claude config"))
+        # Since Claude Code 2.1.337, servers of a folder nobody has trusted are not started by
+        # `claude mcp list`. A user trusts the folder when Claude Code first asks; the test
+        # records the same answer in its own, throwaway config.
+        config_dir = root / "claude config"
+        config_dir.mkdir()
+        (config_dir / ".claude.json").write_text(json.dumps({
+            "projects": {str(project): {"hasTrustDialogAccepted": True}},
+        }), encoding="utf-8")
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(config_dir))
         env.pop("CODEMIND_RELEASE_URL", None)
         if archive:
             env["CODEMIND_RELEASE_URL"] = f"http://127.0.0.1:{server.server_address[1]}"
