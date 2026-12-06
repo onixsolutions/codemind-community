@@ -16,6 +16,9 @@ the current directory; where it is an option it is `--path/-p`.
 | `serve` | MCP server + file watcher (for AI tools) |
 | `connect` | Register CodeMind as an MCP server with AI tools |
 | `query` | Query the graph (task / connections / impact / pattern) |
+| `view` | Open the interactive graph page |
+| `issues` | Problems in the graph, each with a suggested fix |
+| `refactor` | An ordered refactoring plan |
 | `context` | Assemble a context bundle for an AI prompt |
 | `show` | Print a generated knowledge file |
 | `scaffold` | Generate code from the graph's best pattern |
@@ -120,6 +123,49 @@ codemind query "send email on KPI drop"          # find components + gaps for a 
 codemind query "" --connections KpiCalculationService
 codemind query "" --impact ThresholdEvaluator
 codemind query "" --pattern
+```
+
+## `view`
+
+Open an interactive picture of the graph in your browser. Writes one self-contained HTML
+file (default `.codemind/graph.html`) that needs no internet connection and sends nothing
+anywhere. Click a link to see the code that created it; the Issues and Refactor buttons show
+those findings on the graph.
+
+```bash
+codemind view
+codemind view CsvDatasetImportService      # start at one component
+codemind view --no-open -o graph.html
+```
+
+| Option | Description |
+|--------|-------------|
+| `--path, -p` | Project directory |
+| `--output, -o` | Where to write the page |
+| `--no-open` | Write the page without opening it |
+
+## `issues`
+
+Problems in the graph, each with file:line and a suggested fix: frontend calls no backend
+route serves, HTTP method mismatches, two handlers for one route, circular injection, and
+(with `--all`) controllers no frontend code calls. A finding marked **check** depends on
+something CodeMind could not read.
+
+```bash
+codemind issues
+codemind issues --all --json
+```
+
+## `refactor`
+
+An ordered plan for improving how components are connected: cycles, unused injected
+dependencies, controllers that use repositories, UI components making HTTP calls, classes
+doing several jobs. Each step has why, what to do, evidence and what to check afterwards.
+Graphs from before 0.6.0 need one `codemind scan` first.
+
+```bash
+codemind refactor
+codemind refactor --json
 ```
 
 ## `context`
@@ -269,12 +315,14 @@ API key needed); `--ai` adds a Claude risk assessment (BYOK).
 ```bash
 codemind impact ThresholdEvaluator
 codemind impact ThresholdEvaluator --ai
+codemind impact ThresholdEvaluator --json
 ```
 
 | Option | Description |
 |--------|-------------|
 | `--path, -p` | Project directory |
 | `--ai` | Add AI risk assessment (requires `ANTHROPIC_API_KEY`) |
+| `--json` | Print the structural result as JSON |
 
 ## `support`
 
@@ -289,7 +337,8 @@ codemind support
 
 ## MCP tools
 
-When connected via `codemind serve`, AI tools get eleven structural query tools:
-`get_connections`, `impact_analysis`, `find_components`, `find_for_task`,
-`get_pattern`, `record_decision`, `get_decisions`, `trace_request`, `enrich_node`,
-`index_file`, `add_component`. See the project README for details.
+When connected via `codemind serve`, AI tools are offered six tools: `get_connections`,
+`impact_analysis`, `trace_request`, `find_components`, `find_issues` and `view_graph`.
+Seven more (`find_for_task`, `get_pattern`, `record_decision`, `get_decisions`,
+`enrich_node`, `index_file`, `add_component`) are offered when the server starts with
+`CODEMIND_ALL_TOOLS=1`. See the project README for details.

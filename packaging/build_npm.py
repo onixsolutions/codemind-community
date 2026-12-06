@@ -97,7 +97,7 @@ def build(require_all: bool) -> list[Path]:
 
     main_dir = OUT / MAIN
     shutil.copytree(ROOT / "npm" / MAIN, main_dir)
-    meta = common(MAIN, ver, "A living knowledge graph of your codebase for AI coding tools (MCP). No Python needed.")
+    meta = common(MAIN, ver, "A local knowledge graph of your codebase: graph page, issues with fixes, refactoring plan, MCP tools for AI assistants. No Python needed.")
     meta.update({
         "keywords": ["mcp", "claude", "cursor", "knowledge-graph", "code-analysis", "ai"],
         "bin": {"codemind": "bin/codemind.js", "codemind-sh": "bin/codemind.js"},

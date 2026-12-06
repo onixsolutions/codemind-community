@@ -6,13 +6,18 @@
 
 **Your codebase finally knows what connects to what — and it never leaves your machine.**
 
-CodeMind is a local-first knowledge graph for software projects. It lives inside your project as `.codemind/` (like `.git/`) and builds a precise, always-current graph of every component and every typed connection. When you use AI coding tools (Claude Code, Cursor, Copilot), CodeMind exposes 11 structural MCP tools — so the AI answers *"what calls X?"*, *"what breaks if I change Y?"*, and *"which Angular service calls `/api/offers`?"* with facts from the graph, not guesses.
+CodeMind is a local-first knowledge graph for software projects. It lives inside your project as `.codemind/` (like `.git/`) and builds an always-current graph of every component and every typed connection: what injects, calls, extends and implements what, and which frontend code calls which backend endpoint. Java, TypeScript and Python are parsed natively.
 
-## Why?
+With the graph you can:
 
-Every AI coding tool has amnesia. Claude Code, Cursor, Copilot — they read your files, help you code, and forget everything the moment the session ends. You waste 10–30 minutes per session re-explaining your architecture.
+- **See it:** `codemind view` opens an interactive map in your browser. Click any link to see the code that created it, with file and line.
+- **Find what is broken:** `codemind issues` lists frontend calls no backend route serves, HTTP method mismatches, duplicate routes and circular injection, each with a suggested fix.
+- **Plan improvements:** `codemind refactor` gives an ordered refactoring plan: cycles to cut, unused dependencies, controllers that use repositories, classes doing several jobs.
+- **Give your AI assistant structure:** six MCP tools let Claude Code, Cursor and other MCP clients ask *"what depends on X?"*, *"what breaks if I change Y?"* and *"which Angular service calls `/api/offers`?"* and get answers from the graph.
 
-CodeMind fixes this — and goes further: it maps every component and connection so the AI understands your project structurally, not just textually.
+Everything runs on your machine. No account, no telemetry, no paid plan; MIT licensed.
+
+![The CodeMind graph page on Apache StreamPipes](https://codemind.sh/graph-page.jpg)
 
 ## Claude Code plugin (easiest)
 

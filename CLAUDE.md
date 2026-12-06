@@ -23,7 +23,7 @@ and serves it to AI coding tools through 12 MCP tools. Free and open source (MIT
 | `codemind/router/` | Frontend HTTP call to backend route matching (`cross_layer` edges) |
 | `codemind/graph/` | Build, incremental rebuild, atomic store, queries |
 | `codemind/watcher/` | File watcher that patches the graph on save |
-| `codemind/mcp/` | MCP stdio server, the 12 tools, tool registration for AI clients |
+| `codemind/mcp/` | MCP stdio server, the 13 tools (6 listed by default), tool registration for AI clients |
 | `codemind/scaffold/`, `knowledge/`, `health/`, `ai/` | Code generation, generated docs, checks, optional AI features |
 | `tests/` | One test package per module |
 | `plugin/` | The Claude Code plugin `codemind`: manifest, skills, commands, and `bin/` launchers that fetch the standalone program |

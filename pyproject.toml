@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "codemind-sh"
 version = "0.6.0"
-description = "Local-first knowledge graph for software projects. Gives AI tools structural facts about your codebase via 11 MCP tools."
+description = "Local-first knowledge graph of your codebase: an interactive graph page, broken-link issues with fixes, a refactoring plan, and MCP tools for AI assistants."
 authors = ["Mohammed <support@onixsolutions.net>"]
 license = "MIT"
 readme = "README.md"

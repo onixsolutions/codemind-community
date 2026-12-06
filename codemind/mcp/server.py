@@ -1,4 +1,4 @@
-"""MCP server — exposes twelve CodeMind tools over the MCP protocol.
+"""MCP server — exposes thirteen CodeMind tools over the MCP protocol.
 
 The server is started by ``codemind serve`` (or ``codemind serve --watch``).
 It communicates over stdio so any MCP-compatible host (Claude Code, Cursor,
@@ -17,6 +17,11 @@ Tools exposed
   enrich_node       — store AI-discovered notes on a graph node
   index_file        — read any source file for you to analyse and index
   add_component     — persist a component extracted from index_file to the graph
+  find_issues       — problems with a suggested fix; with refactor, the refactoring plan
+  view_graph        — write and open the interactive graph page
+
+Six are listed by default (get_connections, impact_analysis, trace_request,
+find_components, find_issues, view_graph); CODEMIND_ALL_TOOLS=1 lists all thirteen.
 
 The CodeGraph is loaded from graph.json on startup; if ``--watch`` is active,
 the graph is kept current by the file watcher and the server always answers

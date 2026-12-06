@@ -1,4 +1,4 @@
-"""The MCP server lists all 12 tools and dispatches each one."""
+"""The MCP server lists its tools and dispatches each one."""
 
 from __future__ import annotations
 

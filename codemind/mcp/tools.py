@@ -1,4 +1,4 @@
-"""MCP tool implementations — twelve tools.
+"""MCP tool implementations — thirteen tools.
 
 Each function takes the in-memory CodeGraph and tool arguments, then
 returns a plain string (markdown) for the AI to consume.
@@ -16,6 +16,8 @@ trace_request(path)           — trace an HTTP path from frontend to backend (c
 enrich_node(component, notes) — store AI-discovered notes on a graph node
 index_file(path)              — read any source file for you to analyse and index
 add_component(name, …)        — persist a component extracted from index_file to the graph
+find_issues(component, refactor) — problems with fixes, or the refactoring plan
+view_graph(component)         — write and open the interactive graph page
 """
 
 from __future__ import annotations
