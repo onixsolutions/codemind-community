@@ -744,7 +744,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const members = p ? p.nodes : [a, b];
     const edges = p ? p.hops.flatMap(h => h.edges.map(e => e.i)) : [];
     const lay = drawColumns(members, { dist: new Map(members.map((i, n) => [i, n])), mark: a, only: new Set(edges) });
-    if (refit) fit(...lay.box, 0.6, lay.markX);
+    if (refit) fit(...lay.box, 0.85, lay.markX);
     notice(p ? `${N[a].name} to ${N[b].name}: ${p.hops.length} link${p.hops.length === 1 ? "" : "s"}, the shortest chain in the graph. Click a line to see why it exists.`
       : `No chain of links joins ${N[a].name} and ${N[b].name} in the graph.`);
     if (!state.sel || state.sel.path) {
@@ -832,7 +832,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     // Links the URL column leaves out are still drawn, as direct lines.
     const shownUrls = f.urls.map(u => ({ ...u }));
     const lay = drawColumns(f.members, { dist: f.dist, mark: state.focus, flow: true, urls: shownUrls });
-    if (refit) fit(...lay.box, 0.6, lay.markX);
+    if (refit) fit(...lay.box, 0.85, lay.markX);
     const r = svg.getBoundingClientRect();
     notice(`Request flow through ${N[state.focus].name}: ${f.members.length} component${f.members.length === 1 ? "" : "s"}, from the screen (left) to the data (right). Click a box or a line for details.` +
       (lay.wide * state.k > r.width - 40 ? " The chain is wider than the view: drag to see the rest, or scroll to zoom out." : ""));

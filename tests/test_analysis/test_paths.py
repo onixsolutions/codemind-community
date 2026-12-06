@@ -224,3 +224,20 @@ def test_page_has_the_flow_view_and_the_path_action() -> None:
     assert "none reached from this chain" in html                          # an empty column says so, and no more
     assert "it is not proof that nothing is there" in html
     assert "This is not proof that they are unrelated" in html
+
+
+def test_trace_request_lists_a_few_per_layer_and_gives_the_totals() -> None:
+    """A hub class reaches dozens of classes; the tool result must not carry them all."""
+    from codemind.mcp.tools import FLOW_LIST_LIMIT, tool_trace_request
+
+    graph = _graph()
+    graph.nodes[CTL].metadata = {"routes": ["/api/orders"]}
+    graph.nodes[WEB].metadata = {"api_calls": ["/api/orders"]}
+    for k in range(FLOW_LIST_LIMIT + 8):
+        helper = f"shop.orders.Helper{k:02d}"
+        graph.add_node(GraphNode(id=helper, name=f"Helper{k:02d}", type="class", language="java",
+                                 package="", file=f"shop/orders/Helper{k:02d}.java"))
+        graph.add_edge(GraphEdge(source=SVC, target=helper, kind="injects"))
+    flow = tool_trace_request(graph, "/api/orders").data["flow"]
+    assert len(flow["layers"]["other"]) == FLOW_LIST_LIMIT
+    assert flow["totals"]["other"] >= FLOW_LIST_LIMIT + 8

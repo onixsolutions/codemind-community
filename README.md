@@ -211,7 +211,7 @@ A component is `{id, name, type, file}` wherever one is listed. The subject of a
 | `find_components` | `query`, `total_matches`, `results` (best 20, each with `method_count`, `score`, `reason`), `unindexed_files` (each `{file, language, content}`) |
 | `find_for_task` | `description`, `total_matches`, `relevant` (best 15, same entries as `results`), `gaps`, `suggested_insertions` |
 | `get_pattern` | `domain`, `service`, `controller`, `entity`, `repository`, `extras` |
-| `trace_request` | `path`, `matched_path`, `backend` (each with `route` and `depends_on`, a list of components), `frontend`, `cross_layer` (each `{frontend, backend}`, both components), `flow` (`layers`: components by `ui`, `fe`, `ctl`, `svc`, `other`, `repo`, `ent`; `notes`; `capped`) |
+| `trace_request` | `path`, `matched_path`, `backend` (each with `route` and `depends_on`, a list of components), `frontend`, `cross_layer` (each `{frontend, backend}`, both components), `flow` (`layers`: up to 12 components each for `ui`, `fe`, `ctl`, `svc`, `other`, `repo`, `ent`; `totals`: how many each layer has; `notes`; `capped`) |
 | `record_decision` | `file`, `summary`, `components` (each with `new`: true when it is not in the graph yet) |
 | `get_decisions` | `decisions` (each `{file, content}`) |
 | `enrich_node`, `add_component` | `component` |

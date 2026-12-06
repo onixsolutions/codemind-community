@@ -53,6 +53,7 @@ class ToolResult(str):
 # Sized for Claude Code, which cuts a tool result off at 25,000 tokens and saves text over
 # 50,000 characters to a file: two lists of 100 entries stay under both.
 MCP_LIST_LIMIT = 100
+FLOW_LIST_LIMIT = 12   # components listed per layer of a request flow
 
 
 def _ok(text: str, **data: object) -> ToolResult:
@@ -518,14 +519,18 @@ def tool_trace_request(graph: CodeGraph, path: str) -> ToolResult:
         for r, label in FLOW_COLUMNS:
             names = layers[r]
             if names:
-                shown = ", ".join(f"`{n}`" for n in names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
+                shown = ", ".join(f"`{n}`" for n in names[:FLOW_LIST_LIMIT]) + (
+                    f" and {len(names) - FLOW_LIST_LIMIT} more" if len(names) > FLOW_LIST_LIMIT else "")
                 lines.append(f"- {label}: {shown}")
             elif r != "other":
                 lines.append(f"- {label}: none reached from this chain")
         lines += [f"\n> {n}" for n in flow["notes"]]
+    # A hub class can pull in dozens of classes; an assistant pays for every one on each call,
+    # so each layer lists a few and says how many there are (`codemind view` shows them all).
     extra["flow"] = {
-        "layers": {r: [{"name": c["name"], "file": c["file"]} for c in refs[:MCP_LIST_LIMIT]]
+        "layers": {r: [{"name": c["name"], "file": c["file"]} for c in refs[:FLOW_LIST_LIMIT]]
                    for r, refs in flow["columns"].items()},
+        "totals": {r: len(refs) for r, refs in flow["columns"].items()},
         "notes": flow["notes"], "capped": flow["capped"],
     }
     note = gq.incomplete_callers_note(gq.url_taking_components(graph))
