@@ -521,7 +521,7 @@ def tool_trace_request(graph: CodeGraph, path: str) -> ToolResult:
                 shown = ", ".join(f"`{n}`" for n in names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
                 lines.append(f"- {label}: {shown}")
             elif r != "other":
-                lines.append(f"- {label}: none recorded in the graph for this chain")
+                lines.append(f"- {label}: none reached from this chain")
         lines += [f"\n> {n}" for n in flow["notes"]]
     extra["flow"] = {
         "layers": {r: [{"name": c["name"], "file": c["file"]} for c in refs[:MCP_LIST_LIMIT]]

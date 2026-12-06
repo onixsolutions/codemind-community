@@ -26,6 +26,10 @@ FLOW_COLUMNS = (
 )
 _RANK = {"ui": 0, "fe": 1, "ctl": 2, "svc": 3, "other": 3, "repo": 4, "ent": 5}
 _FLOW_KINDS = ("cross_layer", "injects", "calls")
+# A class is usually injected through its interface: `Controller injects ClinicService`, and
+# `ClinicServiceImpl implements ClinicService`. The walk steps across that, or it would stop at
+# every interface.
+_IMPL_KINDS = ("implements", "extends")
 FLOW_MAX = 80
 
 
@@ -148,6 +152,10 @@ def request_flow(graph: CodeGraph, start_ids: list[str], down_from: list[str] | 
     From each start it walks up the stack (who calls it: frontend services, then the UI
     components that use them) and down (services, repositories, entities), one layer at a time,
     allowing one hop inside the service layer (a service using another service or a helper).
+    Going down it steps from an interface or base class to the classes that implement it; going
+    up, from a class to the interfaces it implements, since that is what its callers inject.
+
+    A layer with nothing in it was not reached by this walk; that is not proof nothing is there.
 
     With *down_from*, the two walks start in different places: up from *start_ids* (the classes
     that call an endpoint) and down from *down_from* (the controllers that serve it), so the
@@ -159,7 +167,7 @@ def request_flow(graph: CodeGraph, start_ids: list[str], down_from: list[str] | 
     Returns:
         ``{"columns": {role: [refs]}, "urls": [...], "capped": bool, "notes": [...]}``.
     """
-    out, inc = _links(graph, _FLOW_KINDS)
+    out, inc = _links(graph, (*_FLOW_KINDS, *_IMPL_KINDS))
     ups = [s for s in start_ids if s in graph.nodes]
     downs = ups if down_from is None else [s for s in down_from if s in graph.nodes]
     members: dict[str, None] = dict.fromkeys([*ups, *downs])
@@ -172,7 +180,9 @@ def request_flow(graph: CodeGraph, start_ids: list[str], down_from: list[str] | 
         while queue:
             u = queue.popleft()
             ru = _RANK[role(graph.nodes[u])]
-            for v, _e in (out if down else inc).get(u, []):
+            for v, e in (out if down else inc).get(u, []):
+                if e.kind not in _FLOW_KINDS:
+                    continue
                 rv = _RANK[role(graph.nodes[v])]
                 further = rv > ru if down else rv < ru
                 same = rv == ru and ru in (1, 3) and side[u] < 1
@@ -182,6 +192,15 @@ def request_flow(graph: CodeGraph, start_ids: list[str], down_from: list[str] | 
                     capped = True
                     continue
                 side[v] = 0 if further else side[u] + 1
+                members[v] = None
+                queue.append(v)
+            for v, e in (inc if down else out).get(u, []):   # across an interface, at no cost
+                if e.kind not in _IMPL_KINDS or v in side:
+                    continue
+                if v not in members and len(members) >= FLOW_MAX:
+                    capped = True
+                    continue
+                side[v] = side[u]
                 members[v] = None
                 queue.append(v)
 
@@ -214,9 +233,12 @@ def request_flow(graph: CodeGraph, start_ids: list[str], down_from: list[str] | 
                     if name not in row[field]:
                         row[field].append(name)
     notes = ["The graph records which class uses which, not which handler method does: this is the "
-             "chain for the whole class, not for one endpoint."]
+             "chain for the whole class, not for one endpoint.",
+             "The chain follows injection, calls and implemented interfaces, with one extra step inside "
+             "the service layer. A layer with nothing listed was not reached that way; that is not proof "
+             "nothing is there (entities used only as types have no link in the graph)."]
     if unrecorded:
-        notes.append(f"{unrecorded} frontend-to-backend link(s) in this chain have no recorded call and "
+        notes.insert(1, f"{unrecorded} frontend-to-backend link(s) in this chain have no recorded call and "
                      "route (the graph is from an older scan); run `codemind scan` to see their URLs.")
     if capped:
         notes.append(f"Stopped at {FLOW_MAX} components; the chain is longer than shown.")

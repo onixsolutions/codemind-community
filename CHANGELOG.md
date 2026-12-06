@@ -31,7 +31,8 @@ All notable changes to CodeMind are documented here.
   services, through the URLs, to controllers, services, repositories and entities. Reach it from
   the Flow button or "Request flow" in a component's panel. The flow is for the whole class, not
   one endpoint (the graph does not record which handler method uses which service), and the
-  page says so; a column with nothing in it says "none recorded".
+  page says so. The chain follows injection, calls and implemented interfaces; a column with
+  nothing in it says "none reached", which is not proof that nothing is there.
 - `trace_request` results gain `flow`: the UI components above the callers of the path and the
   services, repositories and entities below its controller. No new tool.
 - **`codemind issues --fail-on <severity>` for CI:** exits with status 1 when a finding of that

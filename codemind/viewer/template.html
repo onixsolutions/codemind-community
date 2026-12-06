@@ -113,7 +113,8 @@ aside .ev .m { display: inline-block; font-size: 11px; font-weight: 600; padding
 aside .ev .warn { color: var(--accent); }
 aside .ev code { word-break: break-all; }
 aside button.act { font: inherit; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--bg); color: var(--text); cursor: pointer; margin: 8px 6px 0 0; }
+  background: var(--bg); color: var(--text); cursor: pointer; margin: 8px 6px 0 0;
+  max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 aside .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
 header button.issues-btn { border-radius: 6px; }
 header button.issues-btn.has { border-color: var(--accent); color: var(--accent); }
@@ -135,7 +136,7 @@ aside .fix { background: var(--hover); border-radius: 6px; padding: 8px; margin:
   #stage { height: 65vh; }
   aside { width: 100%; max-width: none; border-left: 0; border-top: 1px solid var(--line); }
   header input[type=search] { min-width: 0; width: 100% !important; }
-  .notice { height: 4.2em; -webkit-line-clamp: 3; }
+  .notice { height: 7em; -webkit-line-clamp: 5; }
 }
 </style>
 </head>
@@ -630,7 +631,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     cols.forEach((c, ci) => {
       const x = ci * (W + GAPX), count = c.urls ? c.urls.length : c.items.length;
       const t = el("text", { x, y: 12, class: "col" }, vp); t.textContent = `${c.l} (${count})`;
-      if (!count) { const none = el("text", { x, y: TOP + H / 2 + 4, class: "none" }, vp); none.textContent = "none recorded for this chain"; return; }
+      if (!count) { const none = el("text", { x, y: TOP + H / 2 + 4, class: "none" }, vp); none.textContent = "none reached from this chain"; return; }
       if (c.urls) return c.urls.forEach((u, ri) => { u.x = x; u.y = TOP + ri * (H + GAPY); });
       c.items.sort((a, b) => ((dist.get(a) || 0) - (dist.get(b) || 0)) || N[a].name.localeCompare(N[b].name));
       c.items.forEach((i, ri) => pos.set(i, [x, TOP + ri * (H + GAPY)]));
@@ -776,6 +777,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
   // with one hop allowed inside the service layer. codemind/analysis/paths.py has the same rule.
   const RANK = { ui: 0, fe: 1, ctl: 2, svc: 3, other: 3, repo: 4, ent: 5 };
   const FLOW_KINDS = new Set(["cross_layer", "injects", "calls"]), FLOW_MAX = 80, URL_MAX = 40;
+  // A class is usually injected through its interface, so the walk steps from an interface to
+  // the classes that implement it (going down) and from a class to its interfaces (going up).
+  const IMPL_KINDS = new Set(["implements", "extends"]);
   function flowOf(start) {
     const dist = new Map([[start, 0]]);
     let capped = false;
@@ -791,6 +795,14 @@ const DATA = /*__CODEMIND_DATA__*/null;
           if (!(further || same) || side.has(v)) continue;
           if (!dist.has(v) && dist.size >= FLOW_MAX) { capped = true; continue; }
           side.set(v, further ? 0 : side.get(u) + 1);
+          if (!dist.has(v)) dist.set(v, dist.get(u) + 1);
+          queue.push(v);
+        }
+        for (const e of (down ? inc[u] : out[u])) {
+          const v = down ? e.s : e.t;
+          if (!IMPL_KINDS.has(kinds[e.k]) || side.has(v)) continue;
+          if (!dist.has(v) && dist.size >= FLOW_MAX) { capped = true; continue; }
+          side.set(v, side.get(u));
           if (!dist.has(v)) dist.set(v, dist.get(u) + 1);
           queue.push(v);
         }
@@ -833,16 +845,17 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const section = (label, r) => {
       const rows = col(r);
       return r === "other" && !rows.length ? "" : `<h3>${label} (${rows.length})</h3>` +
-        (rows.length ? `<ul>${rows.map(m => item(m, N[m].type)).join("")}</ul>` : `<div class="meta">None recorded in the graph for this chain.</div>`);
+        (rows.length ? `<ul>${rows.map(m => item(m, N[m].type)).join("")}</ul>` : `<div class="meta">None reached from this chain.</div>`);
     };
     panel.innerHTML = `<h2>Request flow: ${esc(N[i].name)}</h2>` +
       `<div class="meta">What a request passes through around ${esc(N[i].name)}: up to whatever calls it, as far as the screen, and down to what it uses, as far as the data.</div>` +
       `<div class="warnbox">The graph records which class uses which, not which handler method does. This is the chain for the whole class, not for one endpoint.</div>` +
+      `<div class="hint">The chain follows injection, calls and implemented interfaces, with one extra step inside the service layer. "None reached" means no such link leads there from this chain; it is not proof that nothing is there (an entity used only as a type has no link in the graph).</div>` +
       section("UI components", "ui") + section("Frontend services", "fe") +
       `<h3>URLs (${f.urls.length + f.urlsLeftOut})</h3>` +
       (f.urls.length ? `<ul>${f.urls.map(u => `<li data-i="${E[u.edges[0]].s}" data-edge="${u.edges[0]}"><span class="dot" style="background:var(--e-cross_layer)"></span><span class="nm">${esc(u.label)}</span></li>`).join("")}</ul>` +
         (f.urlsLeftOut ? `<div class="meta">${more(f.urls.length + f.urlsLeftOut, f.urls.length, "URLs")}</div>` : "")
-        : `<div class="meta">None recorded in the graph for this chain.</div>`) +
+        : `<div class="meta">None reached from this chain.</div>`) +
       (f.bare ? `<div class="hint">${f.bare} frontend→backend link(s) here have no recorded call and route: the graph is from an older scan. Run <code>codemind scan</code> to see their URLs.</div>` : "") +
       (f.cut ? `<div class="hint">A link carries at most its first 6 calls on this page, so a caller of many endpoints may show fewer URLs than it uses.</div>` : "") +
       section("Controllers", "ctl") + section("Services", "svc") + section("Other classes", "other") +

@@ -164,7 +164,11 @@ the UI components that use them) and down to what it uses (services, repositorie
 with the URLs between frontend and backend as their own column. Open it with the Flow button
 or with "Request flow" in a controller's, frontend service's or UI component's panel. The graph
 records which class uses which, not which handler method does, so the flow is for the whole
-class rather than one endpoint, and a column with nothing in it says "none recorded".
+class rather than one endpoint. The chain follows injection, calls and implemented interfaces
+(a controller that injects `ClinicService` leads to `ClinicServiceImpl`), with one extra step
+inside the service layer. A column with nothing in it says "none reached": no such link leads
+there, which is not proof that nothing is there. Entities used only as types, for example, have
+no link in the graph.
 
 "Path to…" in a component's panel draws the shortest chain of links to another component (see
 `path` below). Every view has its own address, so Back and Forward work.

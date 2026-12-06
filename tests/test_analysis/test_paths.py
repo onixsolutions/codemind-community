@@ -148,6 +148,30 @@ def test_flow_says_when_urls_were_not_recorded() -> None:
     assert flow["urls"] == [] and "no recorded call and route" in flow["notes"][1]
 
 
+def test_flow_steps_across_interfaces_the_way_real_spring_code_is_wired() -> None:
+    """Found on a real project: the controller injects an interface, the Impl implements it, and
+    the Impl injects repository interfaces that other classes implement. Entities have no link."""
+    g = CodeGraph.empty("clinic")
+    for node_id, name, kind in [
+        ("c.OwnerController", "OwnerController", "controller"), ("c.ClinicService", "ClinicService", "interface"),
+        ("c.ClinicServiceImpl", "ClinicServiceImpl", "service"), ("c.OwnerRepository", "OwnerRepository", "interface"),
+        ("c.JpaOwnerRepository", "JpaOwnerRepository", "repository"), ("c.Owner", "Owner", "entity"),
+    ]:
+        g.add_node(GraphNode(id=node_id, name=name, type=kind, language="java", package="c", file=f"{name}.java"))
+    for s, t, kind in [
+        ("c.OwnerController", "c.ClinicService", "injects"), ("c.ClinicServiceImpl", "c.ClinicService", "implements"),
+        ("c.ClinicServiceImpl", "c.OwnerRepository", "injects"), ("c.JpaOwnerRepository", "c.OwnerRepository", "implements"),
+    ]:
+        g.add_edge(GraphEdge(s, t, kind))
+    down = _names(request_flow(g, ["c.OwnerController"]))
+    assert down["svc"] == ["ClinicServiceImpl"] and down["repo"] == ["JpaOwnerRepository"]
+    assert down["other"] == ["ClinicService", "OwnerRepository"]
+    assert down["ent"] == []                       # no link leads to the entity: not reached, and the note says so
+    assert "not proof" in request_flow(g, ["c.OwnerController"])["notes"][1]
+    up = _names(request_flow(g, ["c.JpaOwnerRepository"]))       # from the data back up to the controller
+    assert up["ctl"] == ["OwnerController"] and up["svc"] == ["ClinicServiceImpl"]
+
+
 # ── the command, the tool and the page ───────────────────────────────────────
 
 
@@ -197,5 +221,6 @@ def test_page_has_the_flow_view_and_the_path_action() -> None:
     assert 'id="btnFlow"' in html and "function flowOf(" in html and "function findPath(" in html
     assert 'id="pathTo"' in html and "Path to…" in html and "data-flow=" in html
     assert "/^path=(.*?)&to=(.*)$/" in html and "/^flow=(.*)$/" in html     # both have a URL, so Back works
-    assert "none recorded for this chain" in html                          # an empty column says so
+    assert "none reached from this chain" in html                          # an empty column says so, and no more
+    assert "it is not proof that nothing is there" in html
     assert "This is not proof that they are unrelated" in html
