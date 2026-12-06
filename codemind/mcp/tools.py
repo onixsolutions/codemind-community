@@ -507,6 +507,27 @@ def tool_trace_request(graph: CodeGraph, path: str) -> ToolResult:
             })
 
     extra: dict[str, object] = {}
+    # The whole chain around the matched classes: the UI components above the callers, and the
+    # services, repositories and entities below the controllers.
+    from codemind.analysis.paths import FLOW_COLUMNS, request_flow
+
+    flow = request_flow(graph, frontend_matches, down_from=[nid for nid, _route in backend_matches])
+    layers = {r: [c["name"] for c in refs] for r, refs in flow["columns"].items()}
+    if sum(len(v) for v in layers.values()) > len(frontend_matches) + len(backend_matches):
+        lines.append("\n### Request flow (screen to data)")
+        for r, label in FLOW_COLUMNS:
+            names = layers[r]
+            if names:
+                shown = ", ".join(f"`{n}`" for n in names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
+                lines.append(f"- {label}: {shown}")
+            elif r != "other":
+                lines.append(f"- {label}: none recorded in the graph for this chain")
+        lines += [f"\n> {n}" for n in flow["notes"]]
+    extra["flow"] = {
+        "layers": {r: [{"name": c["name"], "file": c["file"]} for c in refs[:MCP_LIST_LIMIT]]
+                   for r, refs in flow["columns"].items()},
+        "notes": flow["notes"], "capped": flow["capped"],
+    }
     note = gq.incomplete_callers_note(gq.url_taking_components(graph))
     if note:
         lines.append(f"\n> {note}")

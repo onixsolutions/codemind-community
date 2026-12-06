@@ -21,6 +21,19 @@ All notable changes to CodeMind are documented here.
   and each finding has a button that copies the command to mark it. A key that matches no
   finding is refused; entries that no longer match anything are pointed out; a file that cannot
   be read hides nothing and is reported.
+- **`codemind path A B`: how two components are connected.** The shortest chain of links
+  between them, followed in either direction, each hop with its kind, the way it really points
+  and its evidence; `--json` for scripts. Imports are used only when nothing else connects the
+  two. When there is no chain it says so, and that this is not proof they are unrelated. On the
+  graph page: "Path to…" in a component's panel draws the chain and lists each hop.
+- **Request flow on the graph page.** A third view, Flow, beside Overview and Component: what a
+  request passes through around a component, in columns from UI components and frontend
+  services, through the URLs, to controllers, services, repositories and entities. Reach it from
+  the Flow button or "Request flow" in a component's panel. The flow is for the whole class, not
+  one endpoint (the graph does not record which handler method uses which service), and the
+  page says so; a column with nothing in it says "none recorded".
+- `trace_request` results gain `flow`: the UI components above the callers of the path and the
+  services, repositories and entities below its controller. No new tool.
 - **`codemind issues --fail-on <severity>` for CI:** exits with status 1 when a finding of that
   severity or worse (`error`, `warning`, `info`) is not ignored. Works with `--json` too.
 

@@ -12,6 +12,7 @@ With the graph you can:
 
 - **See it:** `codemind view` opens an interactive map in your browser. Click any link to see the code that created it, with file and line, and click a location to open it in your editor.
 - **Find what is broken:** `codemind issues` lists frontend calls no backend route serves, HTTP method mismatches, duplicate routes and circular injection, each with a suggested fix.
+- **Follow a request:** the page's Flow view lays out what a request passes through, from the UI component to the entity, and `codemind path A B` shows the shortest chain of links between any two components, with the evidence for each.
 - **Plan improvements:** `codemind refactor` gives an ordered refactoring plan: cycles to cut, unused dependencies, controllers that use repositories, classes doing several jobs.
 - **Give your AI assistant structure:** six MCP tools let Claude Code, Cursor and other MCP clients ask *"what depends on X?"*, *"what breaks if I change Y?"* and *"which Angular service calls `/api/offers`?"* and get answers from the graph.
 
@@ -178,7 +179,7 @@ Once connected, Claude Code (or any MCP-compatible tool) is offered six tools:
 |------|----------------|
 | `get_connections(component)` | What it injects, calls, extends, implements — and what depends on it. Includes frontend→backend links. |
 | `impact_analysis(component)` | Everything that breaks if this component changes, sorted by distance. |
-| `trace_request(path)` | The frontend classes that call an HTTP path and the backend controller that serves it. |
+| `trace_request(path)` | The frontend classes that call an HTTP path and the backend controller that serves it, with the chain around them: the UI components above the callers and the services, repositories and entities below the controller. |
 | `find_components(query)` | Free-text search across names, packages and method names. |
 | `find_issues(component?, refactor?)` | Problems with file:line and a suggested fix (see `codemind issues`); with `refactor`, the refactoring plan. Findings marked as known in `.codemind/ignore.yml` are left out, and the result says how many. |
 | `view_graph(component?)` | Opens the interactive picture of the graph in the browser (see `codemind view`). |
@@ -210,7 +211,7 @@ A component is `{id, name, type, file}` wherever one is listed. The subject of a
 | `find_components` | `query`, `total_matches`, `results` (best 20, each with `method_count`, `score`, `reason`), `unindexed_files` (each `{file, language, content}`) |
 | `find_for_task` | `description`, `total_matches`, `relevant` (best 15, same entries as `results`), `gaps`, `suggested_insertions` |
 | `get_pattern` | `domain`, `service`, `controller`, `entity`, `repository`, `extras` |
-| `trace_request` | `path`, `matched_path`, `backend` (each with `route` and `depends_on`, a list of components), `frontend`, `cross_layer` (each `{frontend, backend}`, both components) |
+| `trace_request` | `path`, `matched_path`, `backend` (each with `route` and `depends_on`, a list of components), `frontend`, `cross_layer` (each `{frontend, backend}`, both components), `flow` (`layers`: components by `ui`, `fe`, `ctl`, `svc`, `other`, `repo`, `ent`; `notes`; `capped`) |
 | `record_decision` | `file`, `summary`, `components` (each with `new`: true when it is not in the graph yet) |
 | `get_decisions` | `decisions` (each `{file, content}`) |
 | `enrich_node`, `add_component` | `component` |

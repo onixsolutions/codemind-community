@@ -34,7 +34,8 @@ header input[type=search] { min-width: 240px; max-width: 100%; padding: 6px 10px
   background: var(--bg); color: var(--text); cursor: pointer; }
 .seg { display: inline-flex; }
 .seg button:first-child { border-radius: 6px 0 0 6px; }
-.seg button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.seg button + button { border-left: 0; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
 .seg button.on { background: var(--text); color: var(--bg); }
 .controls { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; color: var(--muted); }
 .controls label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
@@ -58,7 +59,8 @@ aside li[hidden] { display: none !important; }
 /* A long name wraps inside its row, so the label on the right (the kind of link) is never pushed out of the panel. */
 aside li .nm { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 aside li .k { color: var(--muted); font-size: 11px; margin-left: auto; white-space: nowrap; flex: none; }
-aside h2, aside p, aside .hint, aside .warnbox { overflow-wrap: anywhere; }
+aside h2, aside h3, aside p, aside .hint, aside .warnbox { overflow-wrap: anywhere; }
+aside h3.hop { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text); }
 aside code { font-size: 12px; }
 a.open { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
 aside ol.steps li, aside .fix, aside .ev { overflow-wrap: anywhere; }
@@ -85,6 +87,8 @@ aside input.filter { width: 100%; padding: 5px 8px; margin: 0 0 6px; border: 1px
   background: var(--bg); color: var(--text); font: inherit; }
 text { fill: var(--text); font-size: 12px; pointer-events: none; }
 text.col { fill: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+text.none { fill: var(--muted); font-size: 12px; font-style: italic; }
+.node.url rect { stroke-dasharray: 4 3; }
 .node rect { fill: var(--panel); stroke-width: 1.5; }
 .node.sel rect { stroke-width: 3; }
 .node, .group { cursor: pointer; }
@@ -139,7 +143,7 @@ aside .fix { background: var(--hover); border-radius: 6px; padding: 8px; margin:
 <header>
   <h1 id="title">CodeMind graph</h1>
   <span class="stats" id="stats"></span>
-  <div class="seg"><button id="btnOverview" class="on">Overview</button><button id="btnFocus">Component</button></div>
+  <div class="seg"><button id="btnOverview" class="on">Overview</button><button id="btnFocus">Component</button><button id="btnFlow" title="What a request passes through, from the screen to the data">Flow</button></div>
   <button id="btnIssues" class="issues-btn">Issues</button>
   <button id="btnRefactor" class="issues-btn">Refactor</button>
   <input type="search" id="search" placeholder="Find a component…" list="names" autocomplete="off">
@@ -288,6 +292,14 @@ const DATA = /*__CODEMIND_DATA__*/null;
     draw(true);
   });
   document.getElementById("btnOverview").onclick = () => setHash("");
+  document.getElementById("btnFlow").onclick = () => {
+    let i = state.focus != null ? state.focus : (state.sel && state.sel.node != null ? state.sel.node : null);
+    if (i == null) {  // nothing chosen yet: start from the controller with the most links
+      const ctl = N.filter(n => n.role === "ctl").map(n => n.i).sort((a, b) => degree[b] - degree[a])[0];
+      i = ctl != null ? ctl : degree.indexOf(Math.max(...degree));
+    }
+    goFlow(i);
+  };
   document.getElementById("btnFocus").onclick = () => {
     const i = state.focus != null ? state.focus : (state.sel && state.sel.node != null ? state.sel.node : degree.indexOf(Math.max(...degree)));
     go(i);
@@ -343,17 +355,28 @@ const DATA = /*__CODEMIND_DATA__*/null;
   // ── navigation through the URL, so Back and Forward work ─────────────────
   function setHash(h) { if (location.hash.slice(1) !== h) location.hash = h; else route(); }
   let pendingIssue = null, pendingRef = null;
+  const refOf = i => encodeURIComponent(N[i].name) + "~" + i;
+  function parseRef(text) {
+    let d = text; try { d = decodeURIComponent(text); } catch (e) { /* use it as written */ }
+    const m = d.match(/^(.*?)(?:~(\d+))?$/);
+    if (m[2] != null && N[+m[2]] && N[+m[2]].name === m[1]) return +m[2];
+    return byName.has(m[1]) ? byName.get(m[1])[0] : null;  // a link written by hand, or from an older page
+  }
   function go(i, issue, ref) {
     pendingIssue = issue == null ? null : issue; pendingRef = ref == null ? null : ref;
-    setHash("c=" + encodeURIComponent(N[i].name) + "~" + i);
+    setHash("c=" + refOf(i));
   }
+  const goFlow = i => setHash("flow=" + refOf(i));
+  const goPath = (a, b) => setHash("path=" + refOf(a) + "&to=" + refOf(b));
   function route() {
-    const h = decodeURIComponent(location.hash.slice(1));
-    const m = h.match(/^c=(.*?)(?:~(\d+))?$/);
-    let i = null;
-    if (m && m[2] != null && N[+m[2]] && N[+m[2]].name === m[1]) i = +m[2];
-    else if (m && byName.has(m[1])) i = byName.get(m[1])[0];  // a link written by hand, or from an older page
-    if (i != null) {
+    const h = location.hash.slice(1);
+    let m, i = null, j = null;
+    if ((m = h.match(/^path=(.*?)&to=(.*)$/))) { i = parseRef(m[1]); j = parseRef(m[2]); }
+    if (i != null && j != null) {
+      state.view = "path"; state.path = { a: i, b: j }; state.focus = i; state.sel = null; search.value = N[i].name;
+    } else if ((m = h.match(/^flow=(.*)$/)) && (i = parseRef(m[1])) != null) {
+      state.view = "flow"; state.focus = i; state.sel = null; search.value = N[i].name;
+    } else if ((m = h.match(/^c=(.*)$/)) && (i = parseRef(m[1])) != null) {
       state.view = "focus"; state.focus = i; state.sel = { node: i }; search.value = N[i].name;
     } else { state.view = "overview"; state.sel = null; }
     sizeSearch();
@@ -405,10 +428,15 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const f = Math.exp(-e.deltaY * 0.0015), k = Math.min(4, Math.max(0.15, state.k * f));
     state.tx = mx - (mx - state.tx) * (k / state.k); state.ty = my - (my - state.ty) * (k / state.k); state.k = k; apply();
   }, { passive: false });
-  function fit(x0, y0, w, h) {
+  // Fit the drawing in the view. With minK the text stays readable: a drawing too wide for that
+  // is shown from keepX (a point to keep in view) and the rest is reached by dragging.
+  function fit(x0, y0, w, h, minK, keepX) {
     const r = svg.getBoundingClientRect();
-    const k = Math.min(1.4, Math.max(0.15, Math.min((r.width - 40) / w, (r.height - 40) / h)));
-    state.k = k; state.tx = (r.width - w * k) / 2 - x0 * k; state.ty = Math.max(20, (r.height - h * k) / 2) - y0 * k; apply();
+    const k = Math.min(1.4, Math.max(minK || 0.15, Math.min((r.width - 40) / w, (r.height - 40) / h)));
+    state.k = k; state.tx = (r.width - w * k) / 2 - x0 * k; state.ty = Math.max(20, (r.height - h * k) / 2) - y0 * k;
+    if (w * k > r.width - 40) state.tx = Math.min(20 - x0 * k, Math.max(r.width - 20 - (x0 + w) * k, r.width / 2 - (keepX || 0) * k));
+    if (h * k > r.height - 40) state.ty = 20 - y0 * k;
+    apply();
   }
 
   function el(name, attrs, parent) {
@@ -455,6 +483,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       if (target.link != null) return lightUp(new Set([target.link.a, target.link.b]), new Set([target.link.key]));
       return lightUp(null, null);
     }
+    if (target.path) return lightUp(new Set(target.path.nodes), new Set(target.path.edges));
     if (target.issue != null || target.refactor != null) {
       const nodes = new Set(target.issue != null ? ISS[target.issue].nodes : REF[target.refactor].nodes), edges = new Set();
       for (const i of nodes) for (const e of out[i]) if (nodes.has(e.t)) edges.add(String(e.i));
@@ -466,6 +495,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   }
   function clearSelection() {
     if (state.view === "focus") { state.sel = { node: state.focus }; showNode(state.focus); }
+    else if (state.view === "flow" || state.view === "path") { state.sel = null; return draw(false); }
     else { state.sel = null; panelIntro(); }
     refreshHighlight();
   }
@@ -491,7 +521,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     return [nodes, edges];
   }
   function overview(refit) {
-    document.getElementById("btnOverview").classList.add("on"); document.getElementById("btnFocus").classList.remove("on");
+    setSeg("overview");
     vp.textContent = "";
     groupLinks = computeGroupLinks();
     if (!overviewLayout) overviewLayout = layoutForce(G, [...groupLinks.values()]);
@@ -573,45 +603,83 @@ const DATA = /*__CODEMIND_DATA__*/null;
     return [order, dist, false];
   }
 
-  function focusView(refit) {
-    document.getElementById("btnFocus").classList.add("on"); document.getElementById("btnOverview").classList.remove("on");
+  function setSeg(which) {
+    for (const [id, v] of [["btnOverview", "overview"], ["btnFocus", "focus"], ["btnFlow", "flow"]])
+      document.getElementById(id).classList.toggle("on", v === which);
+  }
+  // Components in one column per role, left to right from the screen to the data. Used by the
+  // component view, the path between two components and the request flow.
+  //   opts.dist   Map of node -> order inside its column     opts.mark  the node drawn bold
+  //   opts.only   Set of edge indexes to draw (default: every shown kind between the members)
+  //   opts.urls   [{label, edges}] drawn as a "URLs" column between the callers and the controllers
+  //   opts.flow   keep the columns a request passes through even when empty, and say so
+  function drawColumns(members, opts) {
     vp.textContent = "";
     markers();
-    const [members, dist, capped] = neighbourhood(state.focus);
-    const extra = pendingIssue != null ? ISS[pendingIssue].nodes : pendingRef != null ? REF[pendingRef].nodes : [];
-    for (const i of extra) if (!dist.has(i)) { dist.set(i, state.depth + 1); members.push(i); }
-    const set = new Set(members);
-    const cols = ROLES.map(([r, l]) => ({ r, l, items: members.filter(i => N[i].role === r) })).filter(c => c.items.length);
-    const W = 200, H = 26, GAPX = 120, GAPY = 8, TOP = 34;
+    const set = new Set(members), dist = opts.dist || new Map();
+    const W = 200, H = 26, GAPX = opts.flow ? 80 : 120, GAPY = 8, TOP = 34;
+    let cols = ROLES.map(([r, l]) => ({ r, l, items: members.filter(i => N[i].role === r) }));
+    if (opts.flow) {
+      const other = cols.splice(cols.findIndex(c => c.r === "other"), 1)[0];
+      other.l = "Other classes";
+      cols.splice(cols.findIndex(c => c.r === "repo"), 0, other);
+      cols.splice(cols.findIndex(c => c.r === "ctl"), 0, { r: "url", l: "URLs", urls: opts.urls || [], items: [] });
+      cols = cols.filter(c => c.r !== "other" || c.items.length);
+    } else cols = cols.filter(c => c.items.length);
     const pos = new Map();
     cols.forEach((c, ci) => {
-      c.items.sort((a, b) => (dist.get(a) - dist.get(b)) || N[a].name.localeCompare(N[b].name));
-      const x = ci * (W + GAPX);
-      const t = el("text", { x, y: 12, class: "col" }, vp); t.textContent = `${c.l} (${c.items.length})`;
+      const x = ci * (W + GAPX), count = c.urls ? c.urls.length : c.items.length;
+      const t = el("text", { x, y: 12, class: "col" }, vp); t.textContent = `${c.l} (${count})`;
+      if (!count) { const none = el("text", { x, y: TOP + H / 2 + 4, class: "none" }, vp); none.textContent = "none recorded for this chain"; return; }
+      if (c.urls) return c.urls.forEach((u, ri) => { u.x = x; u.y = TOP + ri * (H + GAPY); });
+      c.items.sort((a, b) => ((dist.get(a) || 0) - (dist.get(b) || 0)) || N[a].name.localeCompare(N[b].name));
       c.items.forEach((i, ri) => pos.set(i, [x, TOP + ri * (H + GAPY)]));
     });
+    const curve = (x1, y1, x2, y2) => {
+      if (x1 < x2) return `M${x1 + W},${y1 + H / 2}C${x1 + W + GAPX / 2},${y1 + H / 2} ${x2 - GAPX / 2},${y2 + H / 2} ${x2 - 2},${y2 + H / 2}`;
+      if (x1 > x2) return `M${x1},${y1 + H / 2}C${x1 - GAPX / 2},${y1 + H / 2} ${x2 + W + GAPX / 2},${y2 + H / 2} ${x2 + W + 2},${y2 + H / 2}`;
+      const bx = x1 + W + 30 + Math.abs(y2 - y1) * 0.15;
+      return `M${x1 + W},${y1 + H / 2}C${bx},${y1 + H / 2} ${bx},${y2 + H / 2} ${x2 + W + 2},${y2 + H / 2}`;
+    };
     const edgesG = el("g", {}, vp), nodesG = el("g", {}, vp);
-    for (const s of members) for (const e of out[s]) {
-      const t = e.t;
-      if (!set.has(t) || !state.show[kinds[e.k]]) continue;
-      const [x1, y1] = pos.get(s), [x2, y2] = pos.get(t);
-      let d;
-      if (x1 < x2) d = `M${x1 + W},${y1 + H / 2}C${x1 + W + GAPX / 2},${y1 + H / 2} ${x2 - GAPX / 2},${y2 + H / 2} ${x2 - 2},${y2 + H / 2}`;
-      else if (x1 > x2) d = `M${x1},${y1 + H / 2}C${x1 - GAPX / 2},${y1 + H / 2} ${x2 + W + GAPX / 2},${y2 + H / 2} ${x2 + W + 2},${y2 + H / 2}`;
-      else { const bx = x1 + W + 30 + Math.abs(y2 - y1) * 0.15; d = `M${x1 + W},${y1 + H / 2}C${bx},${y1 + H / 2} ${bx},${y2 + H / 2} ${x2 + W + 2},${y2 + H / 2}`; }
-      el("path", { class: "edge " + kinds[e.k], d, stroke: `var(--e-${kinds[e.k]})`, "data-e": String(e.i), "marker-end": `url(#arrow-${kinds[e.k]})` }, edgesG);
+    function line(d, e, tip) {
+      const k = kinds[e.k];
+      el("path", { class: "edge " + k, d, stroke: `var(--e-${k})`, "data-e": String(e.i), "marker-end": `url(#arrow-${k})` }, edgesG);
       const hit = el("path", { class: "edge hit", d }, edgesG);
-      const tt = el("title", {}, hit); tt.textContent = `${N[s].name} ${kindName(e.k)} ${N[t].name} — click for details`;
+      const tt = el("title", {}, hit); tt.textContent = tip;
       hit.addEventListener("click", ev => { ev.stopPropagation(); state.sel = { edge: e.i }; showEdge(e.i); refreshHighlight(); });
       hit.addEventListener("mouseenter", () => { hoverTarget = { edge: e.i }; refreshHighlight(); });
       hit.addEventListener("mouseleave", () => { hoverTarget = null; refreshHighlight(); });
     }
+    const viaUrl = new Set();
+    for (const u of (opts.urls || [])) {
+      const drawn = new Set();
+      for (const ei of u.edges) {
+        const e = E[ei]; viaUrl.add(ei);
+        const tip = `${N[e.s].name} calls ${u.label}, served by ${N[e.t].name} — click for details`;
+        if (!drawn.has("s" + e.s)) { drawn.add("s" + e.s); line(curve(...pos.get(e.s), u.x, u.y), e, tip); }
+        if (!drawn.has("t" + e.t)) { drawn.add("t" + e.t); line(curve(u.x, u.y, ...pos.get(e.t)), e, tip); }
+      }
+    }
+    for (const s of members) for (const e of out[s]) {
+      const t = e.t;
+      if (!set.has(t) || viaUrl.has(e.i) || !(opts.only ? opts.only.has(e.i) : state.show[kinds[e.k]])) continue;
+      line(curve(...pos.get(s), ...pos.get(t)), e, `${N[s].name} ${kindName(e.k)} ${N[t].name} — click for details`);
+    }
+    const short = text => text.length > 26 ? text.slice(0, 25) + "…" : text;
+    for (const u of (opts.urls || [])) {
+      const g = el("g", { class: "node url", transform: `translate(${u.x},${u.y})` }, nodesG);
+      el("rect", { width: W, height: H, rx: 5, stroke: "var(--e-cross_layer)" }, g);
+      const t = el("text", { x: 11, y: H / 2 + 4 }, g); t.textContent = short(u.label);
+      const tt = el("title", {}, g); tt.textContent = u.label + "\nClick to see the call and the route";
+      g.addEventListener("click", () => { state.sel = { edge: u.edges[0] }; showEdge(u.edges[0]); refreshHighlight(); });
+    }
     for (const i of members) {
       const [x, y] = pos.get(i), n = N[i];
-      const g = el("g", { class: "node" + (i === state.focus ? " sel" : ""), transform: `translate(${x},${y})`, "data-i": i }, nodesG);
+      const g = el("g", { class: "node" + (i === opts.mark ? " sel" : ""), transform: `translate(${x},${y})`, "data-i": i }, nodesG);
       el("rect", { width: W, height: H, rx: 5, stroke: color(n.role) }, g);
       el("rect", { width: 4, height: H, rx: 2, fill: color(n.role), stroke: "none" }, g);
-      const t = el("text", { x: 11, y: H / 2 + 4 }, g); t.textContent = n.name.length > 26 ? n.name.slice(0, 25) + "…" : n.name;
+      const t = el("text", { x: 11, y: H / 2 + 4 }, g); t.textContent = short(n.name);
       if (serious(i)) el("circle", { class: "flag", cx: W - 9, cy: H / 2, r: 4 }, g);
       const tt = el("title", {}, g); tt.textContent = `${n.name} (${n.type})\n${n.file}` +
         (nodeIssues[i].some(k => !ISS[k].ignored) ? `\n${nodeIssues[i].filter(k => !ISS[k].ignored).length} issue(s), see the panel` : "") + `\nClick to select, double-click to explore from here`;
@@ -620,10 +688,19 @@ const DATA = /*__CODEMIND_DATA__*/null;
       g.addEventListener("mouseenter", () => { hoverTarget = { node: i }; refreshHighlight(); });
       g.addEventListener("mouseleave", () => { hoverTarget = null; refreshHighlight(); });
     }
-    if (refit) {
-      const rows = Math.max(...cols.map(c => c.items.length));
-      fit(0, 0, cols.length * (W + GAPX) - GAPX, TOP + rows * (H + GAPY));
-    }
+    const rows = Math.max(1, ...cols.map(c => c.urls ? c.urls.length : c.items.length));
+    const mark = pos.get(opts.mark);
+    return { box: [0, 0, cols.length * (W + GAPX) - GAPX, TOP + rows * (H + GAPY)], markX: mark ? mark[0] + W / 2 : 0,
+      wide: cols.length * (W + GAPX) - GAPX };
+  }
+
+  function focusView(refit) {
+    setSeg("focus");
+    const [members, dist, capped] = neighbourhood(state.focus);
+    const extra = pendingIssue != null ? ISS[pendingIssue].nodes : pendingRef != null ? REF[pendingRef].nodes : [];
+    for (const i of extra) if (!dist.has(i)) { dist.set(i, state.depth + 1); members.push(i); }
+    const lay = drawColumns(members, { dist, mark: state.focus });
+    if (refit) fit(...lay.box);
     notice(capped ? `Showing the nearest ${MAX} components only. Lower the depth or turn off some connection kinds.` :
       `${members.length} component${members.length === 1 ? "" : "s"} within ${state.depth} step${state.depth === 1 ? "" : "s"} of ${N[state.focus].name}. Hover to light up links, click a line to see why it exists.`);
     if (pendingIssue != null) { state.sel = { issue: pendingIssue }; pendingIssue = null; }
@@ -635,6 +712,147 @@ const DATA = /*__CODEMIND_DATA__*/null;
     refreshHighlight();
   }
 
+  // ── path: the shortest chain of links between two components ─────────────
+  // Links are followed in either direction. Imports say the least, so they are used only when
+  // nothing else joins the two.
+  function findPath(a, b) {
+    if (a === b) return { nodes: [a], hops: [], usedImports: false };
+    for (const withImports of [false, true]) {
+      const ok = e => withImports || kinds[e.k] !== "imports";
+      const prev = new Map([[a, null]]), queue = [a];
+      for (let q = 0; q < queue.length && !prev.has(b); q++) {
+        const u = queue[q];
+        for (const e of out[u]) if (ok(e) && !prev.has(e.t)) { prev.set(e.t, u); queue.push(e.t); }
+        for (const e of inc[u]) if (ok(e) && !prev.has(e.s)) { prev.set(e.s, u); queue.push(e.s); }
+      }
+      if (!prev.has(b)) continue;
+      const chain = [b];
+      while (prev.get(chain[chain.length - 1]) != null) chain.push(prev.get(chain[chain.length - 1]));
+      chain.reverse();
+      const hops = chain.slice(1).map((v, n) => {
+        const u = chain[n];
+        return { from: u, to: v, edges: out[u].filter(e => e.t === v && ok(e)).concat(out[v].filter(e => e.t === u && ok(e))) };
+      });
+      return { nodes: chain, hops, usedImports: withImports };
+    }
+    return null;
+  }
+  function pathView(refit) {
+    setSeg("focus");
+    const { a, b } = state.path, p = findPath(a, b);
+    const members = p ? p.nodes : [a, b];
+    const edges = p ? p.hops.flatMap(h => h.edges.map(e => e.i)) : [];
+    const lay = drawColumns(members, { dist: new Map(members.map((i, n) => [i, n])), mark: a, only: new Set(edges) });
+    if (refit) fit(...lay.box, 0.6, lay.markX);
+    notice(p ? `${N[a].name} to ${N[b].name}: ${p.hops.length} link${p.hops.length === 1 ? "" : "s"}, the shortest chain in the graph. Click a line to see why it exists.`
+      : `No chain of links joins ${N[a].name} and ${N[b].name} in the graph.`);
+    if (!state.sel || state.sel.path) {
+      state.sel = p ? { path: { nodes: p.nodes, edges: edges.map(String) } } : null;
+      showPath(a, b, p);
+    } else if (state.sel.edge != null) showEdge(state.sel.edge); else if (state.sel.node != null) showNode(state.sel.node);
+    refreshHighlight();
+  }
+  function showPath(a, b, p) {
+    const head = `<h2>${esc(N[a].name)} → ${esc(N[b].name)}</h2>`;
+    const tail = `<button class="act" data-go="${a}">Explore ${esc(N[a].name)}</button><button class="act" data-go="${b}">Explore ${esc(N[b].name)}</button>` +
+      `<button class="act" id="pathBack">Path the other way round</button>`;
+    if (!p) {
+      panel.innerHTML = head + `<div class="warnbox"><b>No chain of links joins them in this graph,</b> in either direction and through any kind of link.</div>` +
+        `<div class="hint">This is not proof that they are unrelated. CodeMind reads the code without running it, so a connection made at run time (events, reflection, configuration) is not in the graph.</div>` + tail;
+    } else {
+      panel.innerHTML = head + `<div class="meta">The shortest chain of links between them: ${p.hops.length} link${p.hops.length === 1 ? "" : "s"}. ` +
+        `Links are followed in either direction; each one below shows which way it really points.</div>` +
+        (p.usedImports ? `<div class="hint">They are joined only through imports: no injection, call or inheritance connects them.</div>` : "") +
+        p.hops.map((h, n) => `<h3 class="hop">${n + 1}. ${esc(N[h.from].name)} ${h.edges[0].s === h.from ? "→" : "←"} ${esc(N[h.to].name)}</h3>` +
+          h.edges.map(e => evidenceHtml(e)).join("")).join("") + tail;
+    }
+    wire();
+    document.getElementById("pathBack").onclick = () => goPath(b, a);
+  }
+
+  // ── request flow: what a request passes through, from the screen to the data ──
+  // Up from the component to whatever calls it (frontend services, then the UI components that
+  // use them) and down to what it uses (services, repositories, entities), one layer at a time,
+  // with one hop allowed inside the service layer. codemind/analysis/paths.py has the same rule.
+  const RANK = { ui: 0, fe: 1, ctl: 2, svc: 3, other: 3, repo: 4, ent: 5 };
+  const FLOW_KINDS = new Set(["cross_layer", "injects", "calls"]), FLOW_MAX = 80, URL_MAX = 40;
+  function flowOf(start) {
+    const dist = new Map([[start, 0]]);
+    let capped = false;
+    for (const down of [true, false]) {
+      const side = new Map([[start, 0]]), queue = [start];
+      for (let q = 0; q < queue.length; q++) {
+        const u = queue[q], ru = RANK[N[u].role];
+        for (const e of (down ? out[u] : inc[u])) {
+          if (!FLOW_KINDS.has(kinds[e.k])) continue;
+          const v = down ? e.t : e.s, rv = RANK[N[v].role];
+          const further = down ? rv > ru : rv < ru;
+          const same = rv === ru && (ru === 1 || ru === 3) && side.get(u) < 1;
+          if (!(further || same) || side.has(v)) continue;
+          if (!dist.has(v) && dist.size >= FLOW_MAX) { capped = true; continue; }
+          side.set(v, further ? 0 : side.get(u) + 1);
+          if (!dist.has(v)) dist.set(v, dist.get(u) + 1);
+          queue.push(v);
+        }
+      }
+    }
+    const members = [...dist.keys()], byLabel = new Map();
+    let bare = 0, cut = false;
+    for (const s of members) for (const e of out[s]) {
+      if (kinds[e.k] !== "cross_layer" || !dist.has(e.t)) continue;
+      const ev = EV[String(e.i)];
+      const labels = ev && ev.has_evidence && ev.items.length
+        ? ev.items.map(it => (it[4] && it[4] !== "*" ? it[4] + " " : "") + it[5])
+        : [`URL not recorded → ${N[e.t].name}`];
+      if (labels[0].startsWith("URL not recorded")) bare++;
+      if (ev && ev.items.length >= 6) cut = true;
+      for (const label of new Set(labels)) {
+        const u = byLabel.get(label) || { label, edges: [] };
+        u.edges.push(e.i); byLabel.set(label, u);
+      }
+    }
+    const all = [...byLabel.values()].sort((x, y) => x.label.localeCompare(y.label));
+    return { members, dist, capped, bare, cut, urls: all.slice(0, URL_MAX), urlsLeftOut: Math.max(0, all.length - URL_MAX) };
+  }
+  function flowView(refit) {
+    setSeg("flow");
+    const f = flowOf(state.focus);
+    // Links the URL column leaves out are still drawn, as direct lines.
+    const shownUrls = f.urls.map(u => ({ ...u }));
+    const lay = drawColumns(f.members, { dist: f.dist, mark: state.focus, flow: true, urls: shownUrls });
+    if (refit) fit(...lay.box, 0.6, lay.markX);
+    const r = svg.getBoundingClientRect();
+    notice(`Request flow through ${N[state.focus].name}: ${f.members.length} component${f.members.length === 1 ? "" : "s"}, from the screen (left) to the data (right). Click a box or a line for details.` +
+      (lay.wide * state.k > r.width - 40 ? " The chain is wider than the view: drag to see the rest, or scroll to zoom out." : ""));
+    if (!state.sel) showFlow(f);
+    else if (state.sel.edge != null) showEdge(state.sel.edge); else if (state.sel.node != null) showNode(state.sel.node);
+    refreshHighlight();
+  }
+  function showFlow(f) {
+    const i = state.focus, col = r => f.members.filter(m => N[m].role === r).sort((a, b) => N[a].name.localeCompare(N[b].name));
+    const section = (label, r) => {
+      const rows = col(r);
+      return r === "other" && !rows.length ? "" : `<h3>${label} (${rows.length})</h3>` +
+        (rows.length ? `<ul>${rows.map(m => item(m, N[m].type)).join("")}</ul>` : `<div class="meta">None recorded in the graph for this chain.</div>`);
+    };
+    panel.innerHTML = `<h2>Request flow: ${esc(N[i].name)}</h2>` +
+      `<div class="meta">What a request passes through around ${esc(N[i].name)}: up to whatever calls it, as far as the screen, and down to what it uses, as far as the data.</div>` +
+      `<div class="warnbox">The graph records which class uses which, not which handler method does. This is the chain for the whole class, not for one endpoint.</div>` +
+      section("UI components", "ui") + section("Frontend services", "fe") +
+      `<h3>URLs (${f.urls.length + f.urlsLeftOut})</h3>` +
+      (f.urls.length ? `<ul>${f.urls.map(u => `<li data-i="${E[u.edges[0]].s}" data-edge="${u.edges[0]}"><span class="dot" style="background:var(--e-cross_layer)"></span><span class="nm">${esc(u.label)}</span></li>`).join("")}</ul>` +
+        (f.urlsLeftOut ? `<div class="meta">${more(f.urls.length + f.urlsLeftOut, f.urls.length, "URLs")}</div>` : "")
+        : `<div class="meta">None recorded in the graph for this chain.</div>`) +
+      (f.bare ? `<div class="hint">${f.bare} frontend→backend link(s) here have no recorded call and route: the graph is from an older scan. Run <code>codemind scan</code> to see their URLs.</div>` : "") +
+      (f.cut ? `<div class="hint">A link carries at most its first 6 calls on this page, so a caller of many endpoints may show fewer URLs than it uses.</div>` : "") +
+      section("Controllers", "ctl") + section("Services", "svc") + section("Other classes", "other") +
+      section("Repositories", "repo") + section("Entities", "ent") +
+      (f.capped ? `<div class="hint">Stopped at ${FLOW_MAX} components: the chain is longer than shown.</div>` : "") +
+      `<button class="act" data-go="${i}">Component view of ${esc(N[i].name)}</button>` +
+      `<div class="hint">Click a row or a box for details; click a URL to see the call and the route behind it.</div>`;
+    wire();
+  }
+
   // ── side panel ───────────────────────────────────────────────────────────
   const panel = document.getElementById("panel");
   function item(i, k, edge) {
@@ -642,10 +860,11 @@ const DATA = /*__CODEMIND_DATA__*/null;
   }
   function wire() {
     panel.querySelectorAll("li[data-i]").forEach(li => li.onclick = () => {
-      if (li.dataset.edge != null && state.view === "focus") { state.sel = { edge: +li.dataset.edge }; showEdge(+li.dataset.edge); refreshHighlight(); }
+      if (li.dataset.edge != null && state.view !== "overview") { state.sel = { edge: +li.dataset.edge }; showEdge(+li.dataset.edge); refreshHighlight(); }
       else go(+li.dataset.i);
     });
     panel.querySelectorAll("button[data-go]").forEach(b => b.onclick = () => go(+b.dataset.go));
+    panel.querySelectorAll("button[data-flow]").forEach(b => b.onclick = () => goFlow(+b.dataset.flow));
     panel.querySelectorAll("button[data-copy]").forEach(b => b.onclick = () => {
       try { navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; } catch (e) { /* no clipboard */ }
     });
@@ -872,8 +1091,11 @@ const DATA = /*__CODEMIND_DATA__*/null;
     panel.innerHTML = `<h2>${esc(n.name)}</h2><div class="meta">${esc(n.type)} · ${esc(n.lang)}<br><code>${fileLink(n.file, 0)}</code></div>` +
       (nodeIssues[i].length ? `<h3>Issues (${nodeIssues[i].filter(k => !ISS[k].ignored).length})</h3><ul>${knownLast(nodeIssues[i], ISS).map(issueRow).join("")}</ul>` : "") +
       (nodeRefs[i].length ? `<h3>Refactoring (${nodeRefs[i].filter(k => !REF[k].ignored).length})</h3><ul>${knownLast(nodeRefs[i], REF).map(refRow).join("")}</ul>` : "") +
-      (i !== state.focus ? `<button class="act" data-go="${i}">Explore from here</button>` : "") +
+      (i !== state.focus || state.view !== "focus" ? `<button class="act" data-go="${i}">Explore from here</button>` : "") +
+      (["ui", "fe", "ctl"].includes(n.role) && !(state.view === "flow" && i === state.focus) ? `<button class="act" data-flow="${i}" title="What a request passes through, from the screen to the data">Request flow</button>` : "") +
+      `<button class="act" id="pathTo" title="The shortest chain of links from here to another component">Path to…</button>` +
       `<button class="act" data-copy="${esc(n.file)}">Copy path</button>` +
+      `<div id="pathBox" hidden><input class="filter" id="pathInput" type="search" list="names" autocomplete="off" style="margin-top:8px" placeholder="Path from ${esc(n.name)} to… (type a name)" aria-label="Path to which component"><div class="meta" id="pathMiss"></div></div>` +
       (n.extra.notes ? `<h3>Notes</h3><div>${esc(n.extra.notes)}</div>` : "") +
       (n.extra.routes ? `<h3>Serves (${n.extra.routes_total || n.extra.routes.length})</h3><div class="meta">${n.extra.routes.map(esc).join("<br>")}${more(n.extra.routes_total, n.extra.routes.length, "routes")}</div>` : "") +
       (n.extra.calls ? `<h3>Calls endpoints (${n.extra.calls_total || n.extra.calls.length})</h3><div class="meta">${n.extra.calls.map(esc).join("<br>")}${more(n.extra.calls_total, n.extra.calls.length, "endpoints")}</div>` : "") +
@@ -882,11 +1104,21 @@ const DATA = /*__CODEMIND_DATA__*/null;
       `<div class="hint">Click a row to see why the link exists.</div>`;
     wire();
     wireMethods();
+    document.getElementById("pathTo").onclick = () => {
+      document.getElementById("pathBox").hidden = false; document.getElementById("pathInput").focus();
+    };
+    document.getElementById("pathInput").addEventListener("change", ev => {
+      const hit = byName.get(ev.target.value.trim());
+      if (hit) goPath(i, hit.slice().sort((a, b) => degree[b] - degree[a])[0]);
+      else document.getElementById("pathMiss").textContent = ev.target.value.trim() ? "No component has that name. Pick one from the list." : "";
+    });
     wireIssues();
     wireRefs();
   }
 
-  function draw(refit) { state.view === "overview" ? overview(refit) : focusView(refit); }
+  function draw(refit) {
+    ({ overview, focus: focusView, flow: flowView, path: pathView })[state.view](refit);
+  }
 
   if (DATA.focus && byName.has(DATA.focus) && !location.hash) {
     history.replaceState(null, "", "#c=" + encodeURIComponent(DATA.focus) + "~" + byName.get(DATA.focus)[0]);

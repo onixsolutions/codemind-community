@@ -1238,6 +1238,102 @@ def refactor(
     console.print()
 
 
+@app.command("path")
+def path_cmd(
+    source: str = typer.Argument(..., help="The component to start from (name or full id)"),
+    target: str = typer.Argument(..., help="The component to reach"),
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
+    as_json: bool = typer.Option(False, "--json", help="Print the path as JSON"),
+) -> None:
+    """Show how two components are connected: the shortest chain of links between them.
+
+    Links are followed in either direction, and each hop shows its kind (injects, calls,
+    cross-layer, extends, implements), which way it points and the evidence for it. Imports
+    are used only when nothing else connects the two.
+
+    Examples:
+
+      codemind path OrderListComponent OrderRepository
+
+      codemind path OrderController AuditService --json
+    """
+    from codemind.analysis.paths import find_path, same_name
+    from codemind.graph.store import GraphStore
+
+    project = _get_project(path)
+    graph = GraphStore().load(project.codemind_dir)
+    if graph is None:
+        console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
+        raise typer.Exit(1)
+    ends = [graph.resolve(source), graph.resolve(target)]
+    missing = [name for name, node in zip((source, target), ends) if node is None]
+    if missing:
+        if as_json:
+            _print_json({"ok": False, "error": "not_found", "missing": missing,
+                         "message": f"Not in the graph: {', '.join(missing)}."})
+        else:
+            for name in missing:
+                console.print(f"[red]✗[/red] `{escape(name)}` is not in the graph.")
+        raise typer.Exit(1)
+    result = find_path(graph, ends[0].id, ends[1].id)
+    notes = []
+    for node in ends:
+        twins = same_name(graph, node)
+        if twins:
+            notes.append(f"{len(twins) + 1} components are named {node.name}; this is {node.id} "
+                         f"({node.file}). Pass a full id to pick another: "
+                         + ", ".join(t.id for t in twins[:3]) + ".")
+    if not result["found"]:
+        notes.append("No chain of links joins them in the graph, in either direction. CodeMind reads "
+                     "code without running it: a connection made at run time (events, reflection, "
+                     "configuration) is not in the graph.")
+    elif result["used_imports"]:
+        notes.append("They are joined only through imports; no injection, call or inheritance connects them.")
+    if as_json:
+        _print_json({"ok": True, **result, "length": len(result["hops"]), "notes": notes})
+        raise typer.Exit(0)
+    a, b = result["from"], result["to"]
+    console.print()
+    if not result["found"]:
+        console.print(f"  [yellow]○[/yellow] No path between [bold]{escape(a['name'])}[/bold] and "
+                      f"[bold]{escape(b['name'])}[/bold].")
+    elif not result["hops"]:
+        console.print(f"  [bold]{escape(a['name'])}[/bold] is the same component.")
+    else:
+        n = len(result["hops"])
+        console.print(f"  [bold]{escape(a['name'])}[/bold] to [bold]{escape(b['name'])}[/bold]: "
+                      f"{n} link{'' if n == 1 else 's'}")
+        console.print()
+        console.print(f"  [bold]{escape(a['name'])}[/bold]  [dim]{escape(a['file'])}[/dim]")
+        for hop in result["hops"]:
+            for link in hop["links"]:
+                forward = link["source"] == hop["from"]["name"]
+                arrow = "↓" if forward else "↑"
+                console.print(f"    {arrow} [cyan]{link['kind'].replace('_', '-')}[/cyan]  "
+                              f"{escape(link['source'])} → {escape(link['target'])}")
+                ev = link["evidence"]
+                if not ev.get("recorded"):
+                    console.print("        [dim]the call and route were not recorded (older scan); "
+                                  "run codemind scan[/dim]")
+                for c in ev.get("calls", [])[:3]:
+                    call_at = f"{c['call_file']}:{c['call_line']}" if c["call_line"] else c["call_file"]
+                    route_at = f"{c['route_file']}:{c['route_line']}" if c["route_line"] else c["route_file"]
+                    console.print(f"        [dim]{escape(c['call_method'])} {escape(c['call'])}  "
+                                  f"{escape(call_at)}[/dim]", soft_wrap=True)
+                    console.print(f"        [dim]matches {escape(c['route_method'])} {escape(c['route'])}  "
+                                  f"{escape(route_at)}[/dim]", soft_wrap=True)
+                if ev.get("method"):
+                    console.print(f"        [dim]calls {escape(ev['method'])}()  {escape(ev['file'])}[/dim]",
+                                  soft_wrap=True)
+                elif ev.get("file") and "calls" not in ev:
+                    console.print(f"        [dim]{escape(ev['file'])}[/dim]", soft_wrap=True)
+            console.print(f"  [bold]{escape(hop['to']['name'])}[/bold]  [dim]{escape(hop['to']['file'])}[/dim]")
+    for note in notes:
+        console.print()
+        console.print(f"  [dim]{escape(note)}[/dim]")
+    console.print()
+
+
 @app.command()
 def view(
     component: str | None = typer.Argument(None, help="Start on this component instead of the overview"),

@@ -17,6 +17,7 @@ the current directory; where it is an option it is `--path/-p`.
 | `connect` | Register CodeMind as an MCP server with AI tools |
 | `query` | Query the graph (task / connections / impact / pattern) |
 | `view` | Open the interactive graph page |
+| `path` | How two components are connected: the shortest chain of links |
 | `issues` | Problems in the graph, each with a suggested fix |
 | `refactor` | An ordered refactoring plan |
 | `context` | Assemble a context bundle for an AI prompt |
@@ -155,6 +156,40 @@ File paths and `file:line` locations on the page are links that open your editor
 links use the editors' URL schemes (`vscode://file/…`, `cursor://file/…`, `idea://open?file=…`),
 so the page holds the project's absolute folder path. The page is written on your computer and
 sent nowhere; use `--no-editor-links` when you attach it to a ticket or commit it.
+
+The page has three views. **Overview** shows folders and how they connect. **Component** shows
+everything around one component, in columns from UI components to entities. **Flow** shows what
+a request passes through around a component: up to whatever calls it (frontend services, then
+the UI components that use them) and down to what it uses (services, repositories, entities),
+with the URLs between frontend and backend as their own column. Open it with the Flow button
+or with "Request flow" in a controller's, frontend service's or UI component's panel. The graph
+records which class uses which, not which handler method does, so the flow is for the whole
+class rather than one endpoint, and a column with nothing in it says "none recorded".
+
+"Path to…" in a component's panel draws the shortest chain of links to another component (see
+`path` below). Every view has its own address, so Back and Forward work.
+
+## `path`
+
+How two components are connected: the shortest chain of links between them. Links are followed
+in either direction, and each hop shows its kind (injects, calls, cross-layer, extends,
+implements), which way it really points and the evidence for it (file, called method, or the
+call and route with their lines). Imports are used only when nothing else connects the two.
+
+```bash
+codemind path OrderListComponent OrderRepository
+codemind path OrderController AuditService --json
+```
+
+| Option | Description |
+|--------|-------------|
+| `--path, -p` | Project directory |
+| `--json` | Print the path as JSON: `found`, `from`, `to`, `length`, `hops` (each with `from`, `to` and `links`), `used_imports`, `notes` |
+
+When no chain joins the two, the command says so and exits with status 0: CodeMind reads code
+without running it, so a connection made at run time is not in the graph, and "no path" is not
+proof that they are unrelated. A name the graph does not have exits with status 1. When several
+components share a name, the output says which one was used and how to pick another.
 
 ## `issues`
 
