@@ -1335,6 +1335,85 @@ def path_cmd(
 
 
 @app.command()
+def trace(
+    path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
+    port: int = typer.Option(4318, "--port", help="Port to listen on (127.0.0.1 only)"),
+    agent_jar: Path | None = typer.Option(
+        None, "--agent-jar", help="Where your opentelemetry-javaagent.jar is, to print a ready command"),
+    no_open: bool = typer.Option(False, "--no-open", help="Do not open the page in the browser"),
+) -> None:
+    """PROTOTYPE: show real requests of a running Java backend on the graph.
+
+    Listens on this computer only, receives traces from the OpenTelemetry Java agent, and
+    serves the graph page with a Live list of recent requests. Requests are kept in memory
+    (the most recent 50) and are gone when you stop this command. No headers, request bodies
+    or response bodies are kept; values in SQL are masked by the agent.
+
+    You start your backend yourself, with the agent attached; this command prints how.
+    """
+    import webbrowser
+
+    from codemind.graph.store import GraphStore
+    from codemind.trace.server import HOST, make_server
+    from codemind.trace.settings import agent_properties
+    from codemind.trace.store import TraceStore
+    from codemind.viewer.render import build_view_data, render_html
+
+    project = _get_project(path)
+    graph = GraphStore().load(project.codemind_dir)
+    if graph is None:
+        console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
+        raise typer.Exit(1)
+
+    page = render_html({**build_view_data(graph, root=project.root, codemind_dir=project.codemind_dir),
+                        "live": True, "ids": list(graph.nodes)})
+    try:
+        server = make_server(TraceStore(graph), page, port)
+    except OSError as exc:
+        console.print(f"[red]✗[/red] Cannot listen on {HOST}:{port} ({escape(str(exc))}). Try another [bold]--port[/bold].")
+        raise typer.Exit(1) from exc
+    port = server.server_address[1]
+
+    text, stats = agent_properties(graph, port)
+    settings_file = project.codemind_dir / "trace-agent.properties"
+    tmp = settings_file.with_name(f".{settings_file.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(settings_file)
+
+    jar = str(agent_jar.resolve()) if agent_jar else "/path/to/opentelemetry-javaagent.jar"
+    flags = f'-javaagent:"{jar}" -Dotel.javaagent.configuration-file="{settings_file}"'
+    url = f"http://{HOST}:{port}/"
+    console.print("  [yellow]Prototype.[/yellow] Records requests of a Java backend you start with the "
+                  "OpenTelemetry Java agent.")
+    console.print(f"  [green]✓[/green] Agent settings written: [cyan]{escape(str(settings_file))}[/cyan]", soft_wrap=True)
+    if stats["classes"]:
+        console.print(f"      {stats['methods']} methods of {stats['classes']} controllers, services and "
+                      "repositories will be recorded, with HTTP requests and SQL.")
+    else:
+        console.print("      [yellow]○[/yellow] The graph has no Java controllers, services or repositories: "
+                      "only HTTP requests and SQL will be recorded.")
+    console.print()
+    console.print("  Start your backend with the agent, either way:")
+    console.print(f"      java {escape(flags)} -jar your-app.jar", soft_wrap=True, highlight=False)
+    console.print(f"      JAVA_TOOL_OPTIONS='{escape(flags)}' ./mvnw spring-boot:run", soft_wrap=True, highlight=False)
+    if not agent_jar:
+        console.print("      [dim]The agent is one file, opentelemetry-javaagent.jar, from the OpenTelemetry "
+                      "project's releases. CodeMind does not download it.[/dim]")
+    console.print()
+    console.print(f"  [green]✓[/green] Listening on [cyan]{url}[/cyan] (this computer only). Open it and choose Live.")
+    console.print("      [dim]Ctrl+C to stop. Recorded requests are kept in memory only.[/dim]")
+    if not no_open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        console.print()
+        console.print("  Stopped.")
+    finally:
+        server.server_close()
+
+
+@app.command()
 def view(
     component: str | None = typer.Argument(None, help="Start on this component instead of the overview"),
     path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),

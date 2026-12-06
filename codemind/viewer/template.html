@@ -7,7 +7,7 @@
 <style>
 :root {
   --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #d9d9d4;
-  --accent: #c2410c; --hover: #f0efe9;
+  --accent: #c2410c; --hover: #f0efe9; --live: #7c3aed; --bad: #dc2626;
   --ui: #7c3aed; --fe: #2563eb; --ctl: #c2410c; --svc: #059669; --repo: #b45309; --ent: #0e7490; --other: #6b7280;
   --e-cross_layer: #c2410c; --e-injects: #6b7280; --e-calls: #2563eb; --e-extends: #059669;
   --e-implements: #0e7490; --e-imports: #b8b8b0;
@@ -15,7 +15,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #161615; --panel: #1f1f1d; --text: #ecece8; --muted: #9c9c95; --line: #34342f;
-    --accent: #fb923c; --hover: #2a2a27;
+    --accent: #fb923c; --hover: #2a2a27; --live: #a78bfa; --bad: #f87171;
     --ui: #a78bfa; --fe: #60a5fa; --ctl: #fb923c; --svc: #34d399; --repo: #fbbf24; --ent: #22d3ee; --other: #9ca3af;
     --e-cross_layer: #fb923c; --e-injects: #9ca3af; --e-calls: #60a5fa; --e-extends: #34d399;
     --e-implements: #22d3ee; --e-imports: #4b4b45;
@@ -89,6 +89,21 @@ text { fill: var(--text); font-size: 12px; pointer-events: none; }
 text.col { fill: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 text.none { fill: var(--muted); font-size: 12px; font-style: italic; }
 .node.url rect { stroke-dasharray: 4 3; }
+/* Live (prototype): what was recorded at run time is drawn in its own colour. */
+path.edge.live { stroke: var(--live); stroke-width: 2; }
+.node.ran rect:first-child { stroke-width: 2.5; }
+.node.bad rect:first-child { stroke: var(--bad); stroke-width: 2.5; }
+.node.sql rect { stroke: var(--live); stroke-dasharray: 2 2; }
+text.badge { font-size: 10px; fill: var(--live); text-anchor: end; font-variant-numeric: tabular-nums; }
+aside ul.live li .st { font-weight: 600; min-width: 2.2em; font-variant-numeric: tabular-nums; }
+aside ul.live li.bad .st, aside ol.trace li.bad .nm { color: var(--bad); }
+aside ol.trace { list-style: none; padding: 0; margin: 0; }
+aside ol.trace li { cursor: default; padding: 2px 6px; }
+aside ol.trace li.go { cursor: pointer; }
+aside ul.live li .nm, aside ol.trace li .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+aside ol.trace li.sql .nm { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--muted); }
+aside ol.trace li.other .nm { color: var(--muted); }
+aside .tag { font-size: 10.5px; color: var(--live); border: 1px solid var(--live); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
 .node rect { fill: var(--panel); stroke-width: 1.5; }
 .node.sel rect { stroke-width: 3; }
 .node, .group { cursor: pointer; }
@@ -167,6 +182,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const kinds = DATA.kinds;
   const EV = DATA.evidence || {};
+  const LIVE = { on: !!DATA.live, requests: [], stats: null, cache: new Map(), error: "", sig: "" };
   const N = DATA.nodes.map((r, i) => ({ i, name: r[0], type: r[1], lang: r[2], file: r[3], group: r[4], methods: r[5], extra: r[6] || {} }));
   const E = DATA.edges.map((r, i) => ({ i, s: r[0], t: r[1], k: r[2] }));
   const out = N.map(() => []), inc = N.map(() => []);
@@ -373,7 +389,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const h = location.hash.slice(1);
     let m, i = null, j = null;
     if ((m = h.match(/^path=(.*?)&to=(.*)$/))) { i = parseRef(m[1]); j = parseRef(m[2]); }
-    if (i != null && j != null) {
+    if (LIVE.on && (m = h.match(/^live(?:=([0-9a-f]{32}))?$/))) {
+      state.view = "live"; state.live = m[1] || null; state.sel = null;
+    } else if (i != null && j != null) {
       state.view = "path"; state.path = { a: i, b: j }; state.focus = i; state.sel = null; search.value = N[i].name;
     } else if ((m = h.match(/^flow=(.*)$/)) && (i = parseRef(m[1])) != null) {
       state.view = "flow"; state.focus = i; state.sel = null; search.value = N[i].name;
@@ -496,7 +514,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   }
   function clearSelection() {
     if (state.view === "focus") { state.sel = { node: state.focus }; showNode(state.focus); }
-    else if (state.view === "flow" || state.view === "path") { state.sel = null; return draw(false); }
+    else if (state.view === "flow" || state.view === "path" || state.view === "live") { state.sel = null; return draw(false); }
     else { state.sel = null; panelIntro(); }
     refreshHighlight();
   }
@@ -605,8 +623,10 @@ const DATA = /*__CODEMIND_DATA__*/null;
   }
 
   function setSeg(which) {
-    for (const [id, v] of [["btnOverview", "overview"], ["btnFocus", "focus"], ["btnFlow", "flow"]])
-      document.getElementById(id).classList.toggle("on", v === which);
+    for (const [id, v] of [["btnOverview", "overview"], ["btnFocus", "focus"], ["btnFlow", "flow"], ["btnLive", "live"]]) {
+      const b = document.getElementById(id);
+      if (b) b.classList.toggle("on", v === which);
+    }
   }
   // Components in one column per role, left to right from the screen to the data. Used by the
   // component view, the path between two components and the request flow.
@@ -626,12 +646,14 @@ const DATA = /*__CODEMIND_DATA__*/null;
       cols.splice(cols.findIndex(c => c.r === "repo"), 0, other);
       cols.splice(cols.findIndex(c => c.r === "ctl"), 0, { r: "url", l: "URLs", urls: opts.urls || [], items: [] });
       cols = cols.filter(c => c.r !== "other" || c.items.length);
+      // A recorded request: a backend layer nothing ran in is left out, not shown as empty.
+      if (opts.ran) cols = cols.filter(c => c.urls || c.items.length || c.r === "ui" || c.r === "fe");
     } else cols = cols.filter(c => c.items.length);
     const pos = new Map();
     cols.forEach((c, ci) => {
       const x = ci * (W + GAPX), count = c.urls ? c.urls.length : c.items.length;
       const t = el("text", { x, y: 12, class: "col" }, vp); t.textContent = `${c.l} (${count})`;
-      if (!count) { const none = el("text", { x, y: TOP + H / 2 + 4, class: "none" }, vp); none.textContent = "none reached from this chain"; return; }
+      if (!count) { const none = el("text", { x, y: TOP + H / 2 + 4, class: "none" }, vp); none.textContent = opts.none || "none reached from this chain"; return; }
       if (c.urls) return c.urls.forEach((u, ri) => { u.x = x; u.y = TOP + ri * (H + GAPY); });
       c.items.sort((a, b) => ((dist.get(a) || 0) - (dist.get(b) || 0)) || N[a].name.localeCompare(N[b].name));
       c.items.forEach((i, ri) => pos.set(i, [x, TOP + ri * (H + GAPY)]));
@@ -672,8 +694,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
       const g = el("g", { class: "node url", transform: `translate(${u.x},${u.y})` }, nodesG);
       el("rect", { width: W, height: H, rx: 5, stroke: "var(--e-cross_layer)" }, g);
       const t = el("text", { x: 11, y: H / 2 + 4 }, g); t.textContent = short(u.label);
-      const tt = el("title", {}, g); tt.textContent = u.label + "\nClick to see the call and the route";
-      g.addEventListener("click", () => { state.sel = { edge: u.edges[0] }; showEdge(u.edges[0]); refreshHighlight(); });
+      const tt = el("title", {}, g); tt.textContent = u.label + (u.edges.length ? "\nClick to see the call and the route" : "");
+      if (u.edges.length) g.addEventListener("click", () => { state.sel = { edge: u.edges[0] }; showEdge(u.edges[0]); refreshHighlight(); });
     }
     for (const i of members) {
       const [x, y] = pos.get(i), n = N[i];
@@ -692,7 +714,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const rows = Math.max(1, ...cols.map(c => c.urls ? c.urls.length : c.items.length));
     const mark = pos.get(opts.mark);
     return { box: [0, 0, cols.length * (W + GAPX) - GAPX, TOP + rows * (H + GAPY)], markX: mark ? mark[0] + W / 2 : 0,
-      wide: cols.length * (W + GAPX) - GAPX };
+      wide: cols.length * (W + GAPX) - GAPX, geo: { pos, W, H, GAPX, GAPY, TOP, curve, ncols: cols.length, edgesG, nodesG } };
   }
 
   function focusView(refit) {
@@ -864,6 +886,181 @@ const DATA = /*__CODEMIND_DATA__*/null;
       `<button class="act" data-go="${i}">Component view of ${esc(N[i].name)}</button>` +
       `<div class="hint">Click a row or a box for details; click a URL to see the call and the route behind it.</div>`;
     wire();
+  }
+
+  // ── live (prototype): requests recorded at run time ──────────────────────
+  // Only on the page served by `codemind trace` (DATA.live); the page written by `codemind view`
+  // has none of this. What is drawn in the "live" colour was recorded while the backend ran;
+  // the screens and frontend services on the left are read from the code, as everywhere else.
+  const idIndex = new Map((DATA.ids || []).map((id, i) => [id, i]));
+  const fmtMs = ms => ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms >= 10 ? Math.round(ms) + " ms" : ms.toFixed(1) + " ms";
+  const routeKey = p => String(p || "").replace(/\{[^}]*\}/g, "(*)").replace(/\/+$/, "");
+  const liveLabel = r => r.route ? `${r.method} ${r.route}` : r.name;
+  const clock = ms => ms ? new Date(ms).toLocaleTimeString() : "";
+  const RECORDED = `<span class="tag" title="Recorded while the backend ran, by the OpenTelemetry Java agent. Not read from the code.">recorded</span>`;
+  function showLiveList() {
+    const rows = LIVE.requests, st = LIVE.stats;
+    panel.innerHTML = `<h2>Live requests ${RECORDED}</h2>` +
+      `<div class="warnbox"><b>Prototype.</b> These requests were recorded while the backend ran, by the OpenTelemetry Java agent; they are not read from the code. They are kept in memory only${st ? ` (the most recent ${st.max_requests})` : ""} and are gone when <code>codemind trace</code> stops. No headers, request bodies or response bodies are kept; values in SQL are masked by the agent.</div>` +
+      (LIVE.error ? `<div class="hint">${esc(LIVE.error)}</div>` : "") +
+      (rows.length ? `<ul class="live">${rows.map(r => `<li data-live="${r.id}"${r.error ? ' class="bad"' : ""} title="${esc(r.exception || "")}"><span class="st">${r.status == null ? "—" : r.status}</span><span class="nm">${esc(liveLabel(r))}</span><span class="k">${fmtMs(r.ms)} · ${esc(clock(r.started))}</span></li>`).join("")}</ul>`
+        : `<div class="meta">No request yet. Start the backend with the agent (<code>codemind trace</code> prints the command), then use the application.</div>`) +
+      (st ? `<div class="hint">${st.received} spans received.` + (st.waiting ? ` ${st.waiting} group${st.waiting === 1 ? "" : "s"} of work with no HTTP request (startup, background jobs) ${st.waiting === 1 ? "is" : "are"} not listed.` : "") +
+        (st.dropped ? ` ${st.dropped} spans were not kept (over a limit).` : "") + `</div>` : "");
+    panel.querySelectorAll("li[data-live]").forEach(li => li.onclick = () => setHash("live=" + li.dataset.live));
+  }
+  function showLive(t, info) {
+    const excs = t.steps.filter(s => s.exception && !s.exception.propagated);
+    const frame = f => { const i = idIndex.get(f.node); return `<li class="go" data-node="${i}"><span class="nm">${esc(N[i].name)}.${esc(f.method)}</span><span class="k">${fileLink(f.file, f.line, f.file.split("/").pop() + (f.line ? ":" + f.line : ""))}</span></li>`; };
+    const row = s => {
+      const i = s.kind === "method" && s.node ? idIndex.get(s.node) : null;
+      const name = s.kind === "sql" ? esc(s.sql) : s.kind === "method" ? esc((s.cls.split(".").pop()) + "." + s.method) : esc(s.name);
+      return `<li class="${s.kind}${s.error ? " bad" : ""}${i != null ? " go" : ""}"${i != null ? ` data-node="${i}"` : ""} style="padding-left:${6 + s.depth * 12}px" title="${s.kind === "method" ? esc(s.cls) : ""}">` +
+        (i != null ? `<span class="dot" style="background:${color(N[i].role)}"></span>` : "") +
+        `<span class="nm">${name}${s.kind === "method" && i == null ? ` <span class="k">not in the graph</span>` : ""}</span>` +
+        `<span class="k">${s.count > 1 ? "×" + s.count + " · " : ""}${fmtMs(s.ms)}</span></li>`;
+    };
+    panel.innerHTML = `<h2>${esc(liveLabel(t))} ${RECORDED}</h2>` +
+      `<div class="meta">${t.status == null ? "No status recorded" : "Status " + t.status} · ${fmtMs(t.ms)} · ${esc(clock(t.started))}. ` +
+      `${t.methods} method call${t.methods === 1 ? "" : "s"} (${t.mapped} in the graph, ${t.unmapped} not), ${t.sql} SQL statement${t.sql === 1 ? "" : "s"}, ${t.other} other step${t.other === 1 ? "" : "s"}.</div>` +
+      excs.map(s => `<div class="warnbox"><b>${esc(s.exception.type || "Exception")}</b>${s.exception.message ? ": " + esc(s.exception.message) : ""}` +
+        `<div class="meta">Recorded on ${esc(s.name)}.</div>` +
+        (s.exception.frames.length ? `<div class="meta">Frames of the stack that are in the graph, innermost first (${s.exception.frames.length} of ${s.exception.frames_total}):</div><ol class="trace">${s.exception.frames.map(frame).join("")}</ol>`
+          : `<div class="meta">No frame of its stack (${s.exception.frames_total}) is in a class the graph knows.</div>`) + `</div>`).join("") +
+      (t.error && !excs.length ? `<div class="hint">The request failed, but no exception was recorded on any step: it was thrown and handled outside the recorded methods (for example by the framework before the controller ran).</div>` : "") +
+      `<h3>What ran, in order</h3><ol class="trace">${t.steps.map(row).join("")}</ol>` +
+      (t.steps_left_out ? `<div class="meta">…and ${t.steps_left_out} more steps not shown.</div>` : "") +
+      (t.truncated ? `<div class="hint">This request had more spans than are kept; the list is incomplete.</div>` : "") +
+      `<div class="hint">Durations include everything a step called. A class marked "not in the graph" was recorded but CodeMind has no component with that exact name, so it is listed and not drawn.</div>` +
+      `<h3>Who calls this endpoint (from the code)</h3>` +
+      (info.callers.length ? `<ul>${info.callers.map(i => item(i, N[i].type)).join("")}</ul>` : `<div class="meta">The graph has no frontend call recorded for this route.${info.bare ? ` ${info.bare} frontend link(s) to this controller have no recorded URL, so they could not be compared.` : ""}</div>`) +
+      `<div class="hint">The browser is not recorded: these are the screens and frontend services whose code calls this route.</div>` +
+      `<button class="act" id="liveBack">All requests</button>`;
+    wire();
+    setLinks();
+    panel.querySelectorAll("li[data-node]").forEach(li => li.onclick = e => {
+      if (e.target.closest("a")) return;
+      state.sel = { node: +li.dataset.node }; showNode(+li.dataset.node); refreshHighlight();
+    });
+    document.getElementById("liveBack").onclick = () => setHash("live");
+  }
+  function liveView(refit) {
+    setSeg("live");
+    const id = state.live, t = id && LIVE.cache.get(id);
+    if (!id) {
+      vp.textContent = "";
+      notice("Live (prototype): requests recorded while the backend ran. Choose one on the right to see what it ran through.");
+      return showLiveList();
+    }
+    if (!t) {
+      vp.textContent = "";
+      panel.innerHTML = `<h2>Live request</h2><div class="meta">Loading…</div>`;
+      fetch(`live/${id}.json`).then(r => r.ok ? r.json() : Promise.reject(new Error("gone")))
+        .then(d => { LIVE.cache.set(id, d); if (state.view === "live" && state.live === id) draw(true); })
+        .catch(() => {
+          if (state.view !== "live" || state.live !== id) return;
+          panel.innerHTML = `<h2>Live request</h2><div class="meta">This request is no longer kept (only the most recent are), or the listener has stopped.</div><button class="act" id="liveBack">All requests</button>`;
+          document.getElementById("liveBack").onclick = () => setHash("live");
+        });
+      return;
+    }
+    // Steps -> the components that ran, who called whom, and the statements.
+    const order = [], total = new Map(), bad = new Set(), calls = new Map(), sqls = new Map(), stack = [];
+    for (const s of t.steps) {
+      while (stack.length && stack[stack.length - 1][0] >= s.depth) stack.pop();
+      const parent = stack.length ? stack[stack.length - 1][1] : null;
+      let me = parent;
+      if (s.kind === "request") me = -1;
+      else if (s.kind === "method" && idIndex.has(s.node)) {
+        me = idIndex.get(s.node);
+        if (!total.has(me)) { order.push(me); total.set(me, 0); }
+        if (parent !== me) total.set(me, total.get(me) + s.ms);
+        if (s.error) bad.add(me);
+        if (parent != null && parent !== me && !calls.has(parent + ">" + me)) calls.set(parent + ">" + me, [parent, me]);
+      } else if (s.kind === "sql") {
+        const q = sqls.get(s.sql) || { sql: s.sql, label: s.name, count: 0, ms: 0, from: new Set() };
+        q.count += s.count; q.ms += s.ms; if (parent != null && parent >= 0) q.from.add(parent);
+        sqls.set(s.sql, q);
+      }
+      stack.push([s.depth, me]);
+    }
+    // Who calls this route, from the code: cross-layer links into the controllers that ran.
+    const urlEdges = [], fe = [], ui = [], only = new Set();
+    let bare = 0;
+    for (const c of order) if (N[c].role === "ctl") for (const e of inc[c]) {
+      if (kinds[e.k] !== "cross_layer") continue;
+      const ev = EV[String(e.i)];
+      if (!ev || !ev.has_evidence || !ev.items.length) { bare++; continue; }
+      if (!ev.items.some(it => routeKey(it[5]) === routeKey(t.route) && (!it[4] || it[4] === "*" || String(it[4]).toUpperCase() === t.method))) continue;
+      urlEdges.push(e.i);
+      if (!fe.includes(e.s)) fe.push(e.s);
+    }
+    for (const f of fe) for (const e of inc[f]) {
+      if (!FLOW_KINDS.has(kinds[e.k]) || N[e.s].role !== "ui") continue;
+      only.add(e.i);
+      if (!ui.includes(e.s)) ui.push(e.s);
+    }
+    const members = [...new Set([...ui, ...fe, ...order])];
+    const url = { label: liveLabel(t), edges: urlEdges };
+    const lay = drawColumns(members, { dist: new Map(order.map((i, n) => [i, n])), flow: true, ran: true, urls: [url], only, none: "none found in the code" });
+    const { pos, W, H, GAPX, GAPY, TOP, curve, ncols, edgesG, nodesG } = lay.geo;
+    const m = el("marker", { id: "arrow-live", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 9, markerHeight: 9, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, vp.querySelector("defs"));
+    el("path", { d: "M0,0L10,5L0,10z", fill: "var(--live)" }, m);
+    const liveLine = (d, tip) => {
+      const p = el("path", { class: "edge live", d, "data-e": "live", "marker-end": "url(#arrow-live)" }, edgesG);
+      const tt = el("title", {}, p); tt.textContent = tip;
+    };
+    for (const [a, b] of calls.values()) {
+      const from = a === -1 ? [url.x, url.y] : pos.get(a);
+      liveLine(curve(...from, ...pos.get(b)), `${a === -1 ? "The request" : N[a].name} ran ${N[b].name} (recorded)`);
+    }
+    order.forEach((i, n) => {
+      const g = nodesG.querySelector(`.node[data-i="${i}"]`);
+      g.classList.add(bad.has(i) ? "bad" : "ran");
+      const label = g.querySelector("text"), name = N[i].name;
+      label.textContent = name.length > 18 ? name.slice(0, 17) + "…" : name;
+      const b = el("text", { x: W - 7, y: H / 2 + 3.5, class: "badge" }, g); b.textContent = `${n + 1} · ${fmtMs(total.get(i))}`;
+    });
+    const stmts = [...sqls.values()].slice(0, 14), sx = ncols * (W + GAPX);
+    const head = el("text", { x: sx, y: 12, class: "col" }, vp); head.textContent = `SQL statements (${sqls.size})`;
+    if (!stmts.length) { const none = el("text", { x: sx, y: TOP + H / 2 + 4, class: "none" }, vp); none.textContent = "none recorded in this request"; }
+    stmts.forEach((q, n) => {
+      const y = TOP + n * (H + GAPY);
+      for (const a of q.from) if (pos.has(a)) liveLine(curve(...pos.get(a), sx, y), `${N[a].name} ran this statement (recorded)`);
+      const g = el("g", { class: "node url sql", transform: `translate(${sx},${y})` }, nodesG);
+      el("rect", { width: W, height: H, rx: 5 }, g);
+      const text = el("text", { x: 11, y: H / 2 + 4 }, g); text.textContent = q.label.length > 18 ? q.label.slice(0, 17) + "…" : q.label;
+      const b = el("text", { x: W - 7, y: H / 2 + 3.5, class: "badge" }, g); b.textContent = `${q.count > 1 ? "×" + q.count + " · " : ""}${fmtMs(q.ms)}`;
+      const tt = el("title", {}, g); tt.textContent = q.sql;
+    });
+    const box = [0, 0, sx + W, Math.max(lay.box[3], TOP + Math.max(1, stmts.length) * (H + GAPY))];
+    if (refit) fit(...box, 0.85, (url.x + sx + W) / 2);   // keep the recorded part in view
+    notice(`${liveLabel(t)}, recorded at run time: ${order.length} component${order.length === 1 ? "" : "s"} ran, numbered in order, with ${sqls.size} different SQL statement${sqls.size === 1 ? "" : "s"}. ` +
+      `Purple is what was recorded; the screens and frontend services on the left are read from the code. Drag to see the rest.` +
+      (sqls.size > stmts.length ? ` ${sqls.size - stmts.length} more statements are in the list on the right.` : ""));
+    if (!state.sel) showLive(t, { callers: [...ui, ...fe], bare });
+    else if (state.sel.edge != null) showEdge(state.sel.edge); else if (state.sel.node != null) showNode(state.sel.node);
+    refreshHighlight();
+  }
+  if (LIVE.on) {
+    const btn = document.createElement("button");
+    btn.id = "btnLive"; btn.textContent = "Live"; btn.title = "Requests recorded while the backend ran (prototype)";
+    document.getElementById("btnFlow").after(btn);
+    btn.onclick = () => setHash("live");
+    const poll = () => fetch("live.json").then(r => r.json()).then(d => {
+      const sig = JSON.stringify(d.requests.map(r => [r.id, r.spans]));
+      const changed = sig !== LIVE.sig;
+      LIVE.sig = sig; LIVE.requests = d.requests; LIVE.stats = d; LIVE.error = "";
+      btn.textContent = d.requests.length ? `Live (${d.requests.length})` : "Live";
+      if (state.view !== "live") return;
+      if (!state.live && !state.sel && changed) return showLiveList();
+      const open = state.live && LIVE.cache.get(state.live), row = d.requests.find(r => r.id === state.live);
+      if (open && row && row.spans !== open.spans) { LIVE.cache.delete(state.live); draw(false); }   // late spans arrived
+    }).catch(() => {
+      LIVE.error = "The listener is not answering: codemind trace has stopped, so this list no longer updates.";
+      if (state.view === "live" && !state.live && !state.sel) showLiveList();
+    });
+    poll(); setInterval(poll, 1500);
   }
 
   // ── side panel ───────────────────────────────────────────────────────────
@@ -1130,7 +1327,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   }
 
   function draw(refit) {
-    ({ overview, focus: focusView, flow: flowView, path: pathView })[state.view](refit);
+    ({ overview, focus: focusView, flow: flowView, path: pathView, live: liveView })[state.view](refit);
   }
 
   if (DATA.focus && byName.has(DATA.focus) && !location.hash) {
