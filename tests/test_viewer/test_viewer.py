@@ -161,3 +161,63 @@ def test_refactorings_reach_the_page() -> None:
     assert isinstance(data["refactorings"], list)
     for r in data["refactorings"]:
         assert r["nodes"] and r["request"].startswith("Refactor:")
+
+
+# ── a graph from an older scan must not look clean ───────────────────────────
+
+
+def _fresh_graph() -> CodeGraph:
+    g = _graph()
+    for node in g.nodes.values():
+        node.metadata = {**(node.metadata or {}), "dependency_use": {"methods": {}, "calls": {}}}
+    for e in g.edges:
+        if e.kind == "cross_layer":
+            e.meta = {"via": "http_route", "evidence": [{"call": "/api/orders", "route": "/api/orders"}]}
+    return g
+
+
+def test_an_old_graph_is_flagged_for_the_page() -> None:
+    stale = build_view_data(_graph())["stale"]   # no dependency-use data, no link evidence
+    assert stale == {"use_data_missing": True, "links": 1, "links_without_evidence": 1, "rescan_needed": True}
+
+
+def test_a_current_graph_is_not_flagged() -> None:
+    stale = build_view_data(_fresh_graph())["stale"]
+    assert stale == {"use_data_missing": False, "links": 1, "links_without_evidence": 0, "rescan_needed": False}
+
+
+def test_a_graph_without_frontend_links_is_judged_on_use_data_alone() -> None:
+    g = _fresh_graph()
+    g.edges = [e for e in g.edges if e.kind != "cross_layer"]
+    stale = build_view_data(g)["stale"]
+    assert stale["links"] == 0 and stale["rescan_needed"] is False
+
+
+def test_page_has_the_rescan_banner_and_says_so_in_the_refactor_panel() -> None:
+    html = render_html(build_view_data(_graph()))
+    assert 'id="banner"' in html and "bannerClose" in html          # shown from DATA.stale, dismissible
+    assert "This graph is from an older scan" in html
+    assert "Most of this plan could not be worked out" in html
+    assert "This is not a clean result" in html                     # never "nothing to suggest" on old data
+    assert _data_in(html)["stale"]["rescan_needed"] is True
+
+
+def test_legend_is_outside_the_drawing() -> None:
+    html = render_html(build_view_data(_graph()))
+    legend_css = re.search(r"\n\.legend \{[^}]*\}", html).group(0)
+    assert "absolute" not in legend_css                              # it used to sit on top of the graph
+    assert re.search(r'<div class="stagebar"><div class="legend" id="legend">', html)
+    assert "placeLabels" in html                                     # overlapping folder names are hidden
+
+
+def test_long_method_lists_say_how_many_are_left_out() -> None:
+    from codemind.viewer.render import MAX_METHODS
+
+    g = _graph()
+    g.nodes["com.shop.orders.OrderService"].methods = [f"m{i}" for i in range(MAX_METHODS + 5)]
+    data = build_view_data(g)
+    row = next(n for n in data["nodes"] if n[0] == "OrderService" and n[2] == "java")
+    assert len(row[5]) == MAX_METHODS and row[6]["methods_total"] == MAX_METHODS + 5
+    short = next(n for n in data["nodes"] if n[0] == "OrderRepository")
+    assert "methods_total" not in short[6]
+    assert 'id="methodFilter"' in render_html(data)                  # long lists can be searched

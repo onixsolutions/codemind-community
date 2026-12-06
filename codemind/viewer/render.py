@@ -18,6 +18,7 @@ from codemind.core.graph import CodeGraph
 # projects it is most of the edges and says little that the others do not.
 EDGE_KINDS = ("cross_layer", "injects", "calls", "extends", "implements", "imports")
 MAX_GROUPS = 60
+MAX_METHODS = 60
 
 
 def _groups(files: list[str]) -> dict[str, str]:
@@ -88,6 +89,20 @@ def _labels(keys: list[str]) -> list[str]:
     return [f"{lab} (other folders)" if r else lab for lab, r in zip(labels, rest)]
 
 
+def _stale(graph: CodeGraph, edge_rows: list, evidence: dict, use_missing: bool) -> dict:
+    """What an older scan left out, so the page can say "could not tell" instead of "nothing"."""
+    cross = [i for i, row in enumerate(edge_rows) if EDGE_KINDS[row[2]] == "cross_layer"]
+    bare = sum(1 for i in cross if not evidence.get(str(i), {}).get("has_evidence"))
+    return {
+        "use_data_missing": use_missing,
+        "links": len(cross),
+        "links_without_evidence": bare,
+        # A rescan is the answer when the graph has no dependency-use data at all, or when none of
+        # its frontend-to-backend links say which call and route they came from.
+        "rescan_needed": use_missing or (bool(cross) and bare == len(cross)),
+    }
+
+
 def build_view_data(graph: CodeGraph) -> dict:
     """The compact data the page needs: nodes, edges between known nodes, folder groups."""
     nodes = list(graph.nodes.values())
@@ -99,7 +114,7 @@ def build_view_data(graph: CodeGraph) -> dict:
         key = group_of[n.file or n.package or "."]
         gid = group_ids.setdefault(key, len(group_ids))
         meta = n.metadata or {}
-        row = [n.name, n.type, n.language, n.file, gid, n.methods[:60]]
+        row = [n.name, n.type, n.language, n.file, gid, n.methods[:MAX_METHODS]]
         extra = {}
         if meta.get("routes"):
             extra["routes"] = meta["routes"][:20]
@@ -107,6 +122,8 @@ def build_view_data(graph: CodeGraph) -> dict:
             extra["calls"] = meta["api_calls"][:20]
         if meta.get("ai_notes"):
             extra["notes"] = str(meta["ai_notes"])[:500]
+        if len(n.methods) > MAX_METHODS:
+            extra["methods_total"] = len(n.methods)  # the page says how many it leaves out
         row.append(extra)
         node_rows.append(row)
 
@@ -158,7 +175,7 @@ def build_view_data(graph: CodeGraph) -> dict:
             "title": issue.title, "detail": issue.detail, "fix": issue.fix,
             "locations": issue.locations, "nodes": refs, "request": issue.fix_request(),
         })
-    from codemind.analysis.refactor import find_refactorings
+    from codemind.analysis.refactor import find_refactorings, use_data_missing
 
     refactorings = []
     for r in find_refactorings(graph):
@@ -181,6 +198,7 @@ def build_view_data(graph: CodeGraph) -> dict:
         "issues": issues,
         "refactorings": refactorings,
         "blind_spots": blind_spots(graph),
+        "stale": _stale(graph, edge_rows, evidence, use_data_missing(graph)),
         "groups": groups,
         "stats": {
             "nodes": len(nodes),

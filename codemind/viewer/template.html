@@ -28,7 +28,7 @@ header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; pa
   border-bottom: 1px solid var(--line); background: var(--panel); }
 header h1 { font-size: 15px; margin: 0; font-weight: 600; }
 header .stats { color: var(--muted); }
-header input[type=search] { min-width: 240px; padding: 6px 10px; border: 1px solid var(--line);
+header input[type=search] { min-width: 240px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line);
   border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
 .seg button, header button { font: inherit; padding: 5px 10px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); cursor: pointer; }
@@ -42,26 +42,41 @@ header input[type=search] { min-width: 240px; padding: 6px 10px; border: 1px sol
 body { display: flex; flex-direction: column; }
 header { flex: none; }
 main { display: flex; flex: 1; min-height: 0; }
-#stage { flex: 1; position: relative; min-width: 0; }
-svg { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+#stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+svg { width: 100%; flex: 1; min-height: 0; display: block; cursor: grab; user-select: none; }
 svg.dragging { cursor: grabbing; }
 aside { width: 340px; max-width: 45vw; overflow: auto; border-left: 1px solid var(--line);
   background: var(--panel); padding: 14px 16px; }
 aside h2 { font-size: 15px; margin: 0 0 2px; word-break: break-word; }
 aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
   margin: 16px 0 6px; font-weight: 600; }
-aside .meta { color: var(--muted); word-break: break-all; }
+aside .meta { color: var(--muted); overflow-wrap: anywhere; }
 aside ul { list-style: none; margin: 0; padding: 0; }
 aside li { padding: 3px 6px; border-radius: 4px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
 aside li:hover { background: var(--hover); }
+aside li[hidden] { display: none !important; }
 aside li .k { color: var(--muted); font-size: 11px; margin-left: auto; white-space: nowrap; }
 aside code { font-size: 12px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
-.notice { position: absolute; left: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line);
-  padding: 6px 10px; border-radius: 6px; color: var(--muted); max-width: 70%; }
-.legend { position: absolute; right: 12px; top: 12px; background: var(--panel); border: 1px solid var(--line);
-  padding: 8px 10px; border-radius: 6px; color: var(--muted); font-size: 12px; }
-.legend div { display: flex; gap: 6px; align-items: center; }
+/* The legend and the hint sit in a bar under the drawing, so nothing covers the graph. */
+.stagebar { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 6px 12px;
+  border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 3px 12px; }
+.legend span { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+/* A fixed two lines (the tooltip has the whole text), so the drawing area does not change size with the hint. */
+.notice { flex: 1 1 100%; line-height: 1.4; height: 2.8em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.notice[hidden] { display: none; }
+.banner { flex: none; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 16px;
+  background: var(--hover); border-bottom: 1px solid var(--line); border-left: 4px solid var(--accent); }
+.banner[hidden] { display: none; }
+.banner .msg { flex: 1 1 320px; }
+.banner button { font: inherit; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--text); cursor: pointer; }
+aside .warnbox { border-left: 3px solid var(--accent); background: var(--hover); padding: 8px; border-radius: 0 6px 6px 0; margin: 8px 0; }
+aside ul.methods li { cursor: default; display: block; padding: 1px 6px; word-break: break-all; }
+aside ul.methods li:hover { background: none; }
+aside input.filter { width: 100%; padding: 5px 8px; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--text); font: inherit; }
 text { fill: var(--text); font-size: 12px; pointer-events: none; }
 text.col { fill: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 .node rect { fill: var(--panel); stroke-width: 1.5; }
@@ -71,6 +86,9 @@ text.col { fill: var(--muted); font-size: 11px; text-transform: uppercase; lette
 .group circle { stroke: var(--panel); stroke-width: 2; }
 .group:hover circle { stroke: var(--text); }
 .group text { font-size: calc(11px / var(--k, 1)); paint-order: stroke; stroke: var(--bg); stroke-width: calc(3px / var(--k, 1)); }
+/* A label that would sit on top of a bigger folder's label waits for hover, selection or zoom. */
+.group text.hid { opacity: 0; }
+.group:hover text.hid, .group.on text.hid { opacity: 1; }
 path.edge { fill: none; stroke-width: 1.3; opacity: .75; }
 path.edge.cross_layer { stroke-width: 2.4; stroke-dasharray: 6 4; opacity: 1; }
 path.edge.dim, .node.dim, .group.dim { opacity: .1; }
@@ -104,7 +122,8 @@ aside .fix { background: var(--hover); border-radius: 6px; padding: 8px; margin:
   main { flex-direction: column; height: auto; }
   #stage { height: 65vh; }
   aside { width: 100%; max-width: none; border-left: 0; border-top: 1px solid var(--line); }
-  header input[type=search] { min-width: 0; width: 100%; }
+  header input[type=search] { min-width: 0; width: 100% !important; }
+  .notice { height: 4.2em; -webkit-line-clamp: 3; }
 }
 </style>
 </head>
@@ -119,11 +138,11 @@ aside .fix { background: var(--hover); border-radius: 6px; padding: 8px; margin:
   <datalist id="names"></datalist>
   <div class="controls" id="controls"></div>
 </header>
+<div class="banner" id="banner" hidden></div>
 <main>
   <div id="stage">
     <svg id="svg"><g id="viewport"></g></svg>
-    <div class="legend" id="legend"></div>
-    <div class="notice" id="notice" hidden></div>
+    <div class="stagebar"><div class="legend" id="legend"></div><div class="notice" id="notice" hidden></div></div>
   </div>
   <aside id="panel"></aside>
 </main>
@@ -132,6 +151,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
 (function () {
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const kinds = DATA.kinds;
   const EV = DATA.evidence || {};
   const N = DATA.nodes.map((r, i) => ({ i, name: r[0], type: r[1], lang: r[2], file: r[3], group: r[4], methods: r[5], extra: r[6] || {} }));
@@ -181,7 +201,15 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const dl = document.getElementById("names");
   [...byName.keys()].sort().forEach(name => { const o = document.createElement("option"); o.value = name; dl.appendChild(o); });
   const search = document.getElementById("search");
+  // The box grows with the name in it, and the tooltip always carries the whole name.
+  function sizeSearch() {
+    const v = search.value;
+    search.style.width = v.length > 28 ? Math.min(v.length + 5, 80) + "ch" : "";
+    search.title = v;
+  }
+  search.addEventListener("input", sizeSearch);
   search.addEventListener("change", () => {
+    sizeSearch();
     const hit = byName.get(search.value.trim());
     if (hit) go(hit.slice().sort((a, b) => degree[b] - degree[a])[0]);
   });
@@ -209,12 +237,44 @@ const DATA = /*__CODEMIND_DATA__*/null;
   btnIssues.title = `${ISS.length} finding(s), ${ISS.length - seriousCount} informational`;
   btnIssues.onclick = () => { state.sel = null; showIssues(false); refreshHighlight(); };
   const btnRefactor = document.getElementById("btnRefactor");
-  btnRefactor.textContent = `Refactor (${REF.length})`;
-  btnRefactor.title = "Suggestions for how components are connected, in the order to do them";
+  const STALE = DATA.stale || {};
+  btnRefactor.textContent = `Refactor (${REF.length})` + (STALE.use_data_missing ? " · rescan" : "");
+  btnRefactor.classList.toggle("has", !!STALE.use_data_missing);
+  btnRefactor.title = STALE.use_data_missing
+    ? "This graph does not record how dependencies are used, so most suggestions could not be worked out. Run codemind scan."
+    : "Suggestions for how components are connected, in the order to do them";
   btnRefactor.onclick = () => { state.sel = null; showRefactors(); refreshHighlight(); };
   document.getElementById("legend").innerHTML = ROLES.map(([r, l]) =>
-    `<div><span class="dot" style="background:${color(r)}"></span>${l}</div>`).join("") +
-    `<div style="margin-top:6px">Hover to light up links · click to keep · double-click to explore</div>`;
+    `<span><span class="dot" style="background:${color(r)}"></span>${l}</span>`).join("");
+
+  // ── a graph from an older scan: say what is missing instead of looking clean ──
+  function staleText() {
+    const missing = [];
+    if (STALE.use_data_missing) missing.push("how each class uses its dependencies, so unused dependencies, the lightest link in a cycle and classes to split could not be worked out");
+    if (STALE.links_without_evidence) missing.push(`the call and route behind ${STALE.links_without_evidence} of ${STALE.links} frontend→backend link(s)`);
+    return missing;
+  }
+  (function staleBanner() {
+    if (!STALE.rescan_needed) return;
+    const banner = document.getElementById("banner");
+    const key = "codemind.stale:" + (DATA.project || "") + ":" + (DATA.scanned_at || "");
+    try { if (localStorage.getItem(key)) return; } catch (e) { /* storage is not available: show it */ }
+    banner.innerHTML = `<div class="msg"><b>This graph is from an older scan</b>` +
+      (DATA.scanned_at ? ` (${esc(String(DATA.scanned_at).slice(0, 10))})` : "") +
+      `. It does not record ${esc(staleText().join("; and "))}. ` +
+      `An empty or short list here means "could not tell", not "nothing to improve". ` +
+      `Run <code>codemind scan</code> in the project, then <code>codemind view</code> again.</div>` +
+      `<button id="bannerCopy">Copy command</button><button id="bannerClose" aria-label="Dismiss this notice">Dismiss</button>`;
+    banner.hidden = false;
+    document.getElementById("bannerCopy").onclick = ev => {
+      try { navigator.clipboard.writeText("codemind scan && codemind view"); ev.target.textContent = "Copied"; } catch (e) { /* no clipboard */ }
+    };
+    document.getElementById("bannerClose").onclick = () => {
+      banner.hidden = true;
+      try { localStorage.setItem(key, "1"); } catch (e) { /* not remembered, that is all */ }
+      draw(true);
+    };
+  })();
 
   // ── navigation through the URL, so Back and Forward work ─────────────────
   function setHash(h) { if (location.hash.slice(1) !== h) location.hash = h; else route(); }
@@ -232,16 +292,39 @@ const DATA = /*__CODEMIND_DATA__*/null;
     if (i != null) {
       state.view = "focus"; state.focus = i; state.sel = { node: i }; search.value = N[i].name;
     } else { state.view = "overview"; state.sel = null; }
+    sizeSearch();
     draw(true);
   }
   window.addEventListener("hashchange", route);
 
   // ── pan and zoom ─────────────────────────────────────────────────────────
   const svg = document.getElementById("svg"), vp = document.getElementById("viewport");
+  let labelK = null, labelTimer = null;
   const apply = () => {
     vp.setAttribute("transform", `translate(${state.tx},${state.ty}) scale(${state.k})`);
     svg.style.setProperty("--k", Math.min(1, state.k));
+    // Labels keep their size on screen while circles shrink, so which ones collide changes with zoom.
+    if (state.view === "overview" && labelK !== state.k) {
+      labelK = state.k; clearTimeout(labelTimer); labelTimer = setTimeout(placeLabels, 60);
+    }
   };
+  function placeLabels() {
+    // Biggest folders first: a label is shown unless it would overlap one already shown.
+    const labels = [...vp.querySelectorAll(".group text")];
+    const k = Math.min(1, state.k || 1);
+    labels.forEach(t => { t.setAttribute("y", +t.dataset.r + 4 + 11 / k); });
+    const placed = [];
+    labels.sort((a, b) => +b.dataset.n - +a.dataset.n).forEach(t => {
+      const b = t.getBoundingClientRect();
+      const clash = placed.some(p => b.left < p.right + 4 && b.right > p.left - 4 && b.top < p.bottom + 1 && b.bottom > p.top - 1);
+      t.classList.toggle("hid", clash);
+      if (!clash) placed.push(b);
+    });
+    const hidden = labels.filter(t => t.classList.contains("hid")).length;
+    if (state.view === "overview") notice(OVERVIEW_HINT + (hidden ? ` ${hidden} folder name${hidden === 1 ? " is" : "s are"} hidden so the rest can be read: hover a circle or zoom in.` : ""));
+  }
+  const OVERVIEW_HINT = "Each circle is a folder, sized by its components and coloured by their most common role. Hover or click a circle or a line.";
+  notice(OVERVIEW_HINT);  // before the first drawing is fitted, so the bar already has its height
   let drag = null, moved = false;
   svg.addEventListener("pointerdown", e => {
     if (e.target.closest(".node,.group,.hit")) return;
@@ -270,8 +353,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     if (parent) parent.appendChild(e);
     return e;
   }
-  function notice(msg) { const n = document.getElementById("notice"); n.hidden = !msg; n.textContent = msg || ""; }
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  function notice(msg) { const n = document.getElementById("notice"); n.hidden = !msg; n.textContent = msg || ""; n.title = msg || ""; }
   function markers() {
     const defs = el("defs", {}, vp);
     kinds.forEach(k => {
@@ -369,7 +451,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       const r = 6 + 26 * Math.sqrt(g.members.length / maxMembers);
       const node = el("g", { class: "group", transform: `translate(${P[g.i][0]},${P[g.i][1]})`, "data-i": g.i }, nodesG);
       el("circle", { r, fill: color(dom) }, node);
-      const t = el("text", { y: r + 4 + 11 / Math.min(1, state.k || 1), "text-anchor": "middle" }, node); t.textContent = g.label;
+      const t = el("text", { y: r + 4 + 11 / Math.min(1, state.k || 1), "text-anchor": "middle", "data-r": r, "data-n": g.members.length }, node); t.textContent = g.label;
       const c = el("title", {}, node); c.textContent = `${g.key} — ${g.members.length} components`;
       node.addEventListener("click", () => { state.sel = { group: g.i }; showGroup(g); refreshHighlight(); });
       node.addEventListener("mouseenter", () => { hoverTarget = { group: g.i }; refreshHighlight(); });
@@ -381,7 +463,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
       fit(x0, y0, Math.max(...xs) + 70 - x0, Math.max(...ys) + 70 - y0);
       if (!state.sel) panelIntro();
     }
-    notice("Each circle is a folder, sized by its components and coloured by their most common role. Hover or click a circle or a line.");
+    notice(OVERVIEW_HINT);
+    placeLabels();
     refreshHighlight();
   }
 
@@ -615,9 +698,14 @@ const DATA = /*__CODEMIND_DATA__*/null;
     });
   }
   function showRefactors() {
-    panel.innerHTML = `<h2>Refactoring plan</h2><div class="meta">${REF.length} suggestion(s), in the order to do them: ` +
+    const stale = STALE.use_data_missing ? `<div class="warnbox"><b>Most of this plan could not be worked out.</b> ` +
+      `This graph was scanned by an older CodeMind` + (DATA.scanned_at ? ` (${esc(String(DATA.scanned_at).slice(0, 10))})` : "") +
+      ` and does not record how each class uses its dependencies. Unused dependencies, the lightest link in a cycle ` +
+      `and classes to split were not checked. Run <code>codemind scan</code>, then <code>codemind view</code> again.</div>` : "";
+    panel.innerHTML = `<h2>Refactoring plan</h2>` + stale + `<div class="meta">${REF.length} suggestion(s), in the order to do them: ` +
       `cycles first, splits last. These are improvements, not errors. Click one to see it on the graph.</div>` +
-      (REF.length ? `<ul>${REF.map((_, k) => refRow(k)).join("")}</ul>` :
+      (REF.length ? `<ul>${REF.map((_, k) => refRow(k)).join("")}</ul>` : STALE.use_data_missing ?
+        `<div class="hint">Could not tell: the checks that need dependency-use data were skipped. This is not a clean result.</div>` :
         `<div class="hint">Nothing to suggest: no cycles, unused dependencies, layer shortcuts or classes doing several jobs.</div>`) +
       `<h3>What is checked</h3><div class="meta">Dependency cycles and the lightest link to cut; injected dependencies that are never used; ` +
       `controllers that use repositories; UI components that make HTTP calls; classes whose methods fall into groups using separate dependencies. ` +
@@ -648,6 +736,30 @@ const DATA = /*__CODEMIND_DATA__*/null;
       `<button class="act" data-go="${e.s}">Explore ${esc(N[e.s].name)}</button><button class="act" data-go="${e.t}">Explore ${esc(N[e.t].name)}</button>`;
     wire();
   }
+  function methodsHtml(n) {
+    if (!n.methods || !n.methods.length) return "";
+    const total = n.extra.methods_total || n.methods.length;
+    return `<h3>Methods (${total})</h3>` +
+      (n.methods.length > 12 ? `<input class="filter" id="methodFilter" type="search" placeholder="Filter ${n.methods.length} methods…" aria-label="Filter methods">` : "") +
+      `<ul class="methods" id="methodList">${n.methods.map(m => `<li><code>${esc(m)}</code></li>`).join("")}</ul>` +
+      `<div class="meta" id="methodNote">${total > n.methods.length ? `The first ${n.methods.length} of ${total} are listed.` : ""}</div>`;
+  }
+  function wireMethods() {
+    const box = document.getElementById("methodFilter");
+    if (!box) return;
+    box.oninput = () => {
+      const q = box.value.trim().toLowerCase();
+      let shown = 0;
+      document.querySelectorAll("#methodList li").forEach(li => {
+        const hit = !q || li.textContent.toLowerCase().includes(q);
+        li.hidden = !hit; if (hit) shown++;
+      });
+      const total = document.querySelectorAll("#methodList li").length;
+      const note = document.getElementById("methodNote");
+      note.textContent = q ? `${shown} of ${total} listed methods match.` : note.dataset.base || "";
+    };
+    const note = document.getElementById("methodNote"); note.dataset.base = note.textContent;
+  }
   function showNode(i) {
     const n = N[i];
     const list = (arr, label, other) => {
@@ -670,9 +782,10 @@ const DATA = /*__CODEMIND_DATA__*/null;
       (n.extra.routes ? `<h3>Serves</h3><div class="meta">${n.extra.routes.map(esc).join("<br>")}</div>` : "") +
       (n.extra.calls ? `<h3>Calls endpoints</h3><div class="meta">${n.extra.calls.map(esc).join("<br>")}</div>` : "") +
       list(out[i], "Depends on", "t") + list(inc[i], "Used by", "s") +
-      (n.methods && n.methods.length ? `<h3>Methods (${n.methods.length})</h3><div class="meta">${n.methods.map(esc).join(", ")}</div>` : "") +
+      methodsHtml(n) +
       `<div class="hint">Click a row to see why the link exists.</div>`;
     wire();
+    wireMethods();
     wireIssues();
     wireRefs();
   }

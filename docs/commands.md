@@ -132,6 +132,10 @@ file (default `.codemind/graph.html`) that needs no internet connection and send
 anywhere. Click a link to see the code that created it; the Issues and Refactor buttons show
 those findings on the graph.
 
+If the graph was scanned by a CodeMind older than 0.6.0, the page shows a banner saying what
+the graph does not record and that an empty list means "could not tell"; run `codemind scan`
+and open the page again.
+
 ```bash
 codemind view
 codemind view CsvDatasetImportService      # start at one component

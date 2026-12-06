@@ -159,6 +159,10 @@ Only what the graph shows is suggested; naming, method length and style are left
 `codemind view` the Refactor button shows the plan on the graph with a **Copy refactor request**
 button for each step, and assistants get it through `find_issues(refactor=true)`.
 
+A graph scanned before 0.6.0 does not record how dependencies are used, so most of the plan
+cannot be worked out. The command, the page (a banner) and the tool all say so and ask for
+`codemind scan`, rather than showing a short list.
+
 ## The MCP tools
 
 Once connected, Claude Code (or any MCP-compatible tool) is offered six tools:

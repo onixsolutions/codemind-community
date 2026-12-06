@@ -2,6 +2,22 @@
 
 All notable changes to CodeMind are documented here.
 
+## Unreleased
+
+### Fixed
+- **The graph page says when the graph is from an older scan.** A graph scanned before 0.6.0 has
+  no record of how dependencies are used and no call and route behind its frontend-to-backend
+  links, so the page showed a short Refactor list and bare links, which read as "nothing to
+  improve". It now shows a banner that says what is missing and the command to run
+  (`codemind scan`), and the Refactor panel says the same instead of "nothing to suggest". The
+  banner can be dismissed. The page data carries this as `stale`.
+- **The legend no longer covers the graph.** It moved to a bar under the drawing, next to the
+  hint. In the overview, a folder name that would overlap a bigger folder's name is hidden until
+  you hover the circle, select it or zoom in, and the hint says how many are hidden.
+- **Long names fit in the search box,** which grows with the name and shows it in full in its
+  tooltip. A component's methods are a list, one per line, with a filter box when there are more
+  than twelve; when a class has more methods than the page lists, it says how many.
+
 ## 0.6.0 — 2026-12-06
 
 ### Added
