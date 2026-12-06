@@ -2,7 +2,7 @@
 
 All notable changes to CodeMind are documented here.
 
-## Unreleased
+## 0.7.0 — 2026-12-06
 
 ### Added
 - **Open in editor from the graph page.** Every file path and `file:line` on the page (a
