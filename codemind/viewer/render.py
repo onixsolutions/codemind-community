@@ -19,6 +19,8 @@ from codemind.core.graph import CodeGraph
 EDGE_KINDS = ("cross_layer", "injects", "calls", "extends", "implements", "imports")
 MAX_GROUPS = 60
 MAX_METHODS = 60
+MAX_PATHS = 40
+MAX_NOTE = 1500
 
 
 def _groups(files: list[str]) -> dict[str, str]:
@@ -126,12 +128,18 @@ def build_view_data(graph: CodeGraph, root: Path | None = None,
         meta = n.metadata or {}
         row = [n.name, n.type, n.language, n.file, gid, n.methods[:MAX_METHODS]]
         extra = {}
+        # Long lists are shortened for the page; the totals let it say how many it leaves out.
         if meta.get("routes"):
-            extra["routes"] = meta["routes"][:20]
+            extra["routes"] = meta["routes"][:MAX_PATHS]
+            if len(meta["routes"]) > MAX_PATHS:
+                extra["routes_total"] = len(meta["routes"])
         if meta.get("api_calls"):
-            extra["calls"] = meta["api_calls"][:20]
+            extra["calls"] = meta["api_calls"][:MAX_PATHS]
+            if len(meta["api_calls"]) > MAX_PATHS:
+                extra["calls_total"] = len(meta["api_calls"])
         if meta.get("ai_notes"):
-            extra["notes"] = str(meta["ai_notes"])[:500]
+            notes = str(meta["ai_notes"])
+            extra["notes"] = notes[:MAX_NOTE] + ("…" if len(notes) > MAX_NOTE else "")
         if len(n.methods) > MAX_METHODS:
             extra["methods_total"] = len(n.methods)  # the page says how many it leaves out
         row.append(extra)

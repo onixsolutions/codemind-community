@@ -55,7 +55,10 @@ aside ul { list-style: none; margin: 0; padding: 0; }
 aside li { padding: 3px 6px; border-radius: 4px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
 aside li:hover { background: var(--hover); }
 aside li[hidden] { display: none !important; }
-aside li .k { color: var(--muted); font-size: 11px; margin-left: auto; white-space: nowrap; }
+/* A long name wraps inside its row, so the label on the right (the kind of link) is never pushed out of the panel. */
+aside li .nm { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+aside li .k { color: var(--muted); font-size: 11px; margin-left: auto; white-space: nowrap; flex: none; }
+aside h2, aside p, aside .hint, aside .warnbox { overflow-wrap: anywhere; }
 aside code { font-size: 12px; }
 a.open { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
 aside ol.steps li, aside .fix, aside .ev { overflow-wrap: anywhere; }
@@ -635,7 +638,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   // ── side panel ───────────────────────────────────────────────────────────
   const panel = document.getElementById("panel");
   function item(i, k, edge) {
-    return `<li data-i="${i}"${edge != null ? ` data-edge="${edge}"` : ""}><span class="dot" style="background:${color(N[i].role)}"></span>${esc(N[i].name)}<span class="k">${k}</span></li>`;
+    return `<li data-i="${i}"${edge != null ? ` data-edge="${edge}"` : ""}><span class="dot" style="background:${color(N[i].role)}"></span><span class="nm">${esc(N[i].name)}</span><span class="k">${k}</span></li>`;
   }
   function wire() {
     panel.querySelectorAll("li[data-i]").forEach(li => li.onclick = () => {
@@ -668,7 +671,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     panel.innerHTML = `<h2>${esc(g.label)}</h2><div class="meta">${esc(g.key)} · ${m.length} components</div>` +
       (linked.length ? `<h3>Connected folders (${linked.length})</h3><ul>${linked.map(l => {
         const other = G[l.a === g.i ? l.b : l.a];
-        return `<li data-link="${l.key}"><span class="dot" style="background:var(--other)"></span>${esc(other.label)}<span class="k">${l.w}${l.cross ? " · " + l.cross + " frontend→backend" : ""}</span></li>`;
+        return `<li data-link="${l.key}"><span class="dot" style="background:var(--other)"></span><span class="nm">${esc(other.label)}</span><span class="k">${l.w}${l.cross ? " · " + l.cross + " frontend→backend" : ""}</span></li>`;
       }).join("")}</ul>` : "") +
       `<h3>Components</h3><ul>${m.slice(0, 300).map(i => item(i, N[i].type)).join("")}</ul>` +
       (m.length > 300 ? `<div class="meta">…and ${m.length - 300} more. Use search.</div>` : "");
@@ -681,7 +684,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const rows = l.edges.map(ei => E[ei]).sort((x, y) => (kinds[x.k] === "cross_layer" ? -1 : 0) - (kinds[y.k] === "cross_layer" ? -1 : 0));
     panel.innerHTML = `<h2>${esc(G[l.a].label)} ↔ ${esc(G[l.b].label)}</h2><div class="meta">${l.w} connection${l.w === 1 ? "" : "s"} between these folders</div>` +
       `<h3>Connections</h3><ul>${rows.slice(0, 200).map(e =>
-        `<li data-i="${e.s}"><span class="dot" style="background:var(--e-${kinds[e.k]})"></span>${esc(N[e.s].name)} → ${esc(N[e.t].name)}<span class="k">${kindName(e.k)}</span></li>`).join("")}</ul>` +
+        `<li data-i="${e.s}"><span class="dot" style="background:var(--e-${kinds[e.k]})"></span><span class="nm">${esc(N[e.s].name)} → ${esc(N[e.t].name)}</span><span class="k">${kindName(e.k)}</span></li>`).join("")}</ul>` +
+      (rows.length > 200 ? `<div class="meta">${more(rows.length, 200, "connections")}</div>` : "") +
       `<div class="hint">Click a row to explore from its first component.</div>`;
     wire();
   }
@@ -809,7 +813,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
         return `<div class="ev"><b>${esc(e.component)}</b>${e.note ? ` <span class="meta">${esc(e.note)}</span>` : ""}` +
           `<div class="meta">${fileLink(e.file, e.line)}</div><button class="act" data-copy="${esc(where)}">Copy location</button></div>`;
       }).join("") +
-      (r.affected.length ? `<h3>Check afterwards (${r.affected.length})</h3><div class="meta">${r.affected.slice(0, 20).map(esc).join(", ")}</div>` : "") +
+      (r.affected.length ? `<h3>Check afterwards (${r.affected.length})</h3><div class="meta">${r.affected.slice(0, 40).map(esc).join(", ")}${more(r.affected.length, 40, "components")}</div>` : "") +
       `<button class="act" data-copy="${esc(r.request)}">Copy refactor request</button>` +
       `<div class="hint">Paste it into Claude Code to make the change, run the tests, then <code>codemind scan</code> and reload this page.</div>` +
       knownHtml(r, "suggestion") +
@@ -849,6 +853,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
     };
     const note = document.getElementById("methodNote"); note.dataset.base = note.textContent;
   }
+  // Said whenever a list is shortened, so a cut list is never read as the whole of it.
+  const more = (total, shown, what) => total > shown ? `<br>…and ${total - shown} more ${what} not listed here.` : "";
   function showNode(i) {
     const n = N[i];
     const list = (arr, label, other) => {
@@ -860,7 +866,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
         row.kinds.push(kindName(e.k)); byOther.set(e[other], row);
       }
       const rows = [...byOther.entries()];
-      return rows.length ? `<h3>${label} (${rows.length})</h3><ul>${rows.slice(0, 200).map(([j, r]) => item(j, r.kinds.join(", "), r.first)).join("")}</ul>` : "";
+      return rows.length ? `<h3>${label} (${rows.length})</h3><ul>${rows.slice(0, 200).map(([j, r]) => item(j, r.kinds.join(", "), r.first)).join("")}</ul>` +
+        (rows.length > 200 ? `<div class="meta">${more(rows.length, 200, "components")}</div>` : "") : "";
     };
     panel.innerHTML = `<h2>${esc(n.name)}</h2><div class="meta">${esc(n.type)} · ${esc(n.lang)}<br><code>${fileLink(n.file, 0)}</code></div>` +
       (nodeIssues[i].length ? `<h3>Issues (${nodeIssues[i].filter(k => !ISS[k].ignored).length})</h3><ul>${knownLast(nodeIssues[i], ISS).map(issueRow).join("")}</ul>` : "") +
@@ -868,8 +875,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
       (i !== state.focus ? `<button class="act" data-go="${i}">Explore from here</button>` : "") +
       `<button class="act" data-copy="${esc(n.file)}">Copy path</button>` +
       (n.extra.notes ? `<h3>Notes</h3><div>${esc(n.extra.notes)}</div>` : "") +
-      (n.extra.routes ? `<h3>Serves</h3><div class="meta">${n.extra.routes.map(esc).join("<br>")}</div>` : "") +
-      (n.extra.calls ? `<h3>Calls endpoints</h3><div class="meta">${n.extra.calls.map(esc).join("<br>")}</div>` : "") +
+      (n.extra.routes ? `<h3>Serves (${n.extra.routes_total || n.extra.routes.length})</h3><div class="meta">${n.extra.routes.map(esc).join("<br>")}${more(n.extra.routes_total, n.extra.routes.length, "routes")}</div>` : "") +
+      (n.extra.calls ? `<h3>Calls endpoints (${n.extra.calls_total || n.extra.calls.length})</h3><div class="meta">${n.extra.calls.map(esc).join("<br>")}${more(n.extra.calls_total, n.extra.calls.length, "endpoints")}</div>` : "") +
       list(out[i], "Depends on", "t") + list(inc[i], "Used by", "s") +
       methodsHtml(n) +
       `<div class="hint">Click a row to see why the link exists.</div>`;

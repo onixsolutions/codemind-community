@@ -282,3 +282,29 @@ class TestEditorLinksFromTheCommand:
         result = tool_view_graph(_graph(), project / ".codemind", open_browser=False)
         html = Path(result.data["file"]).read_text(encoding="utf-8")
         assert _data_in(html)["root"] == project.resolve().as_posix()
+
+
+# ── the side panel never cuts text without saying so ─────────────────────────
+
+
+def test_shortened_lists_carry_their_totals() -> None:
+    from codemind.viewer.render import MAX_NOTE, MAX_PATHS
+
+    g = _graph()
+    g.nodes["com.shop.orders.OrderController"].metadata = {
+        "routes": [f"/api/orders/r{i}" for i in range(MAX_PATHS + 3)], "ai_notes": "n" * (MAX_NOTE + 10)}
+    g.nodes["web/app/orders/order.service"].metadata = {"api_calls": [f"/api/x/{i}" for i in range(MAX_PATHS + 7)]}
+    data = build_view_data(g)
+    ctl = next(n for n in data["nodes"] if n[0] == "OrderController")[6]
+    assert len(ctl["routes"]) == MAX_PATHS and ctl["routes_total"] == MAX_PATHS + 3
+    assert ctl["notes"].endswith("…") and len(ctl["notes"]) == MAX_NOTE + 1
+    svc = next(n for n in data["nodes"] if n[0] == "OrderService" and n[2] == "typescript")[6]
+    assert len(svc["calls"]) == MAX_PATHS and svc["calls_total"] == MAX_PATHS + 7
+    html = render_html(data)
+    assert "more ${what} not listed here" in html       # the page says what it leaves out
+
+
+def test_long_names_wrap_inside_panel_rows() -> None:
+    html = render_html(build_view_data(_graph()))
+    assert re.search(r"aside li \.nm \{[^}]*min-width: 0[^}]*overflow-wrap: anywhere", html)
+    assert '<span class="nm">${esc(N[i].name)}</span>' in html

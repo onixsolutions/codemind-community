@@ -43,6 +43,10 @@ All notable changes to CodeMind are documented here.
 - **Long names fit in the search box,** which grows with the name and shows it in full in its
   tooltip. A component's methods are a list, one per line, with a filter box when there are more
   than twelve; when a class has more methods than the page lists, it says how many.
+- **The details panel no longer cuts text off.** A long component name in a "Depends on" or
+  "Used by" row wraps inside the row instead of pushing the kind of link out of the panel. Lists
+  the page shortens (routes served, endpoints called, components to check afterwards, long
+  neighbour lists) now say how many are left out, and show more before they stop.
 
 ## 0.6.0 — 2026-12-06
 
