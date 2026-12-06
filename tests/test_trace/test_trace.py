@@ -119,7 +119,7 @@ def _request_spans(trace: int = 1, fail: bool = False) -> list[bytes]:
               events=exc, error=fail, trace=trace),
         _span(1, 0, "GET /orders/{id}", 2, 0, 70, {
             "http.request.method": "GET", "http.route": "/orders/{id}", "http.response.status_code": 500 if fail else 200,
-            "url.query": "token=secret", "user_agent.original": "curl/8", "client.address": "10.0.0.9"}, trace=trace),
+            "url.query": "token=secret", "user_agent.original": "curl/8", "client.address": "client-nine"}, trace=trace),
     ]
 
 
@@ -256,7 +256,7 @@ def test_nothing_from_headers_query_strings_or_the_machine_reaches_the_page() ->
     store = TraceStore(_graph())
     store.add(decode_traces(_export(_request_spans(fail=True))))
     sent = json.dumps([store.requests(), store.request(f"{1:032x}")])
-    for private in ("token=secret", "curl/8", "10.0.0.9", "secret-host", "url.query", "user_agent"):
+    for private in ("token=secret", "curl/8", "client-nine", "secret-host", "url.query", "user_agent"):
         assert private not in sent
 
 

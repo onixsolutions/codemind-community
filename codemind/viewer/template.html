@@ -901,7 +901,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   function showLiveList() {
     const rows = LIVE.requests, st = LIVE.stats;
     panel.innerHTML = `<h2>Live requests ${RECORDED}</h2>` +
-      `<div class="warnbox"><b>Prototype.</b> These requests were recorded while the backend ran, by the OpenTelemetry Java agent; they are not read from the code. They are kept in memory only${st ? ` (the most recent ${st.max_requests})` : ""} and are gone when <code>codemind trace</code> stops. No headers, request bodies or response bodies are kept; values in SQL are masked by the agent.</div>` +
+      `<div class="warnbox"><b>Prototype.</b> These requests were recorded while the backend ran, by the OpenTelemetry Java agent; they are not read from the code. They are kept in memory only${st ? ` (the most recent ${st.max_requests})` : ""} and are gone when <code>codemind trace</code> stops. No headers, request bodies or response bodies are kept; values in SQL are masked by the agent. An exception's message is kept as the application wrote it, and may quote a value from the request.</div>` +
       (LIVE.error ? `<div class="hint">${esc(LIVE.error)}</div>` : "") +
       (rows.length ? `<ul class="live">${rows.map(r => `<li data-live="${r.id}"${r.error ? ' class="bad"' : ""} title="${esc(r.exception || "")}"><span class="st">${r.status == null ? "—" : r.status}</span><span class="nm">${esc(liveLabel(r))}</span><span class="k">${fmtMs(r.ms)} · ${esc(clock(r.started))}</span></li>`).join("")}</ul>`
         : `<div class="meta">No request yet. Start the backend with the agent (<code>codemind trace</code> prints the command), then use the application.</div>`) +
@@ -932,9 +932,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
       (t.steps_left_out ? `<div class="meta">…and ${t.steps_left_out} more steps not shown.</div>` : "") +
       (t.truncated ? `<div class="hint">This request had more spans than are kept; the list is incomplete.</div>` : "") +
       `<div class="hint">Durations include everything a step called. A class marked "not in the graph" was recorded but CodeMind has no component with that exact name, so it is listed and not drawn.</div>` +
-      `<h3>Who calls this endpoint (from the code)</h3>` +
+      `<h3>Frontend code that calls this route (from the code)</h3>` +
       (info.callers.length ? `<ul>${info.callers.map(i => item(i, N[i].type)).join("")}</ul>` : `<div class="meta">The graph has no frontend call recorded for this route.${info.bare ? ` ${info.bare} frontend link(s) to this controller have no recorded URL, so they could not be compared.` : ""}</div>`) +
-      `<div class="hint">The browser is not recorded: these are the screens and frontend services whose code calls this route.</div>` +
+      `<div class="hint">The browser is not recorded, so which screen sent this request is not known. These are the frontend services whose code calls this route, and every screen that uses those services for anything.</div>` +
       `<button class="act" id="liveBack">All requests</button>`;
     wire();
     setLinks();
@@ -1002,7 +1002,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     }
     const members = [...new Set([...ui, ...fe, ...order])];
     const url = { label: liveLabel(t), edges: urlEdges };
-    const lay = drawColumns(members, { dist: new Map(order.map((i, n) => [i, n])), flow: true, ran: true, urls: [url], only, none: "none found in the code" });
+    const lay = drawColumns(members, { dist: new Map(order.map((i, n) => [i, n])), flow: true, ran: true, urls: [url], only, none: "no call to this route in the graph" });
     const { pos, W, H, GAPX, GAPY, TOP, curve, ncols, edgesG, nodesG } = lay.geo;
     const m = el("marker", { id: "arrow-live", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 9, markerHeight: 9, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" }, vp.querySelector("defs"));
     el("path", { d: "M0,0L10,5L0,10z", fill: "var(--live)" }, m);
@@ -1036,7 +1036,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const box = [0, 0, sx + W, Math.max(lay.box[3], TOP + Math.max(1, stmts.length) * (H + GAPY))];
     if (refit) fit(...box, 0.85, (url.x + sx + W) / 2);   // keep the recorded part in view
     notice(`${liveLabel(t)}, recorded at run time: ${order.length} component${order.length === 1 ? "" : "s"} ran, numbered in order, with ${sqls.size} different SQL statement${sqls.size === 1 ? "" : "s"}. ` +
-      `Purple is what was recorded; the screens and frontend services on the left are read from the code. Drag to see the rest.` +
+      `Purple is what was recorded; the frontend services on the left, and the screens that use them, are read from the code. Drag to see the rest.` +
       (sqls.size > stmts.length ? ` ${sqls.size - stmts.length} more statements are in the list on the right.` : ""));
     if (!state.sel) showLive(t, { callers: [...ui, ...fe], bare });
     else if (state.sel.edge != null) showEdge(state.sel.edge); else if (state.sel.node != null) showNode(state.sel.node);
