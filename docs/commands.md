@@ -166,7 +166,53 @@ something CodeMind could not read.
 ```bash
 codemind issues
 codemind issues --all --json
+codemind issues --ignore "unmatched_call:web/orders/OrderService:/api/orders/export" --reason "planned"
+codemind issues --fail-on warning        # for CI
 ```
+
+| Option | Description |
+|--------|-------------|
+| `--path, -p` | Project directory |
+| `--json` | Print the findings as JSON; each has its `key` and an `ignored` flag |
+| `--all` | Include informational and ignored findings (ignored ones are marked) |
+| `--ignore KEY` | Mark a finding as known, by its key (repeatable) |
+| `--unignore KEY` | Show a finding again (repeatable) |
+| `--reason TEXT` | With `--ignore`: why, recorded in the file |
+| `--fail-on SEVERITY` | Exit with status 1 if a finding of this severity or worse (`error`, `warning`, `info`) is not ignored |
+
+### Marking a finding as known
+
+When you have decided about a finding (an endpoint that is planned but not built, a route
+another service serves), mark it as known so the list keeps showing only what still needs a
+decision. Every finding prints its **key** under it. The key names the finding by its kind, its
+component and the path or target, so it stays the same when lines move or other findings come
+and go:
+
+```
+key: unmatched_call:web/orders/OrderService:/api/orders/export
+```
+
+`codemind issues --ignore "<key>" --reason "why"` records it in `.codemind/ignore.yml`, a
+plain YAML file meant to be committed:
+
+```yaml
+ignored:
+- key: unmatched_call:web/orders/OrderService:/api/orders/export
+  reason: planned
+  date: '2026-12-06'
+```
+
+From then on the finding is hidden from `codemind issues`, `codemind refactor`, the
+`find_issues` tool and the counts on the graph page; each says how many are hidden, and `--all`
+shows them marked. On the graph page ignored findings are greyed under a "Show marked as known"
+button, and every finding has a button that copies the command to mark it (the page cannot
+write files). Put the key in quotes: keys can hold characters such as `{*}` that a shell would
+otherwise expand. A key that matches no current finding is refused, and entries that no longer
+match anything (the problem was fixed, or the class moved) are pointed out so the file can be
+tidied. If the file cannot be read, nothing is hidden and the output says so.
+
+`--fail-on warning` makes the command exit with status 1 when a warning or error is not
+ignored, so a CI job can fail on new findings while accepted ones stay in the ignore file.
 
 ## `refactor`
 
@@ -178,7 +224,15 @@ Graphs from before 0.6.0 need one `codemind scan` first.
 ```bash
 codemind refactor
 codemind refactor --json
+codemind refactor --ignore "split_class:com.shop.orders.OrderService" --reason "accepted"
 ```
+
+| Option | Description |
+|--------|-------------|
+| `--path, -p` | Project directory |
+| `--json` | Print the plan as JSON; each suggestion has its `key` and an `ignored` flag |
+| `--all` | Include ignored suggestions (marked) |
+| `--ignore KEY`, `--unignore KEY`, `--reason TEXT` | As for `issues`; both commands share `.codemind/ignore.yml` |
 
 ## `context`
 

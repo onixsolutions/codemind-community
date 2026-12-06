@@ -721,7 +721,8 @@ def tool_view_graph(graph: CodeGraph, codemind_dir: Path, component: str = "",
             note = f"`{component}` is not in the graph, so the page opens on the overview. "
         else:
             focus = node.name
-    out = write_view(graph, codemind_dir / "graph.html", focus or None, root=codemind_dir.parent)
+    out = write_view(graph, codemind_dir / "graph.html", focus or None, root=codemind_dir.parent,
+                     codemind_dir=codemind_dir)
     opened = False
     if open_browser:
         import webbrowser
@@ -738,9 +739,25 @@ def tool_view_graph(graph: CodeGraph, codemind_dir: Path, component: str = "",
     )
 
 
-def tool_find_issues(graph: CodeGraph, component: str = "", refactor: bool = False) -> ToolResult:
-    """Problems in the graph (or, with *refactor*, a refactoring plan), optionally for one component."""
+def tool_find_issues(graph: CodeGraph, component: str = "", refactor: bool = False,
+                     codemind_dir: Path | None = None) -> ToolResult:
+    """Problems in the graph (or, with *refactor*, a refactoring plan), optionally for one component.
+
+    Findings listed in ``.codemind/ignore.yml`` (when *codemind_dir* is given) are left out, and
+    the result says how many.
+    """
+    from codemind.analysis.ignore import mark, read_ignored
     from codemind.analysis.issues import blind_spots, find_issues
+
+    ignored, ignore_error = read_ignored(codemind_dir)
+    extra: dict[str, object] = {}
+    if ignore_error:
+        extra["ignore_file_error"] = ignore_error
+
+    def known_note(n: int) -> str:
+        note = (f"\n\n{n} more are marked as known in `.codemind/ignore.yml` and not listed "
+                "(`codemind issues --all` shows them).") if n else ""
+        return note + (f"\n\n{ignore_error}; nothing is hidden." if ignore_error else "")
 
     node = None
     if component:
@@ -751,18 +768,22 @@ def tool_find_issues(graph: CodeGraph, component: str = "", refactor: bool = Fal
         from codemind.analysis.refactor import find_refactorings, use_data_missing
 
         plan = [r for r in find_refactorings(graph) if node is None or node.id in r.components]
+        plan, known = mark(plan, ignored)
         if use_data_missing(graph):
             return _ok("The graph predates refactoring data. Run `codemind scan` (or `rebuild_graph`), then ask again.",
-                       refactorings=[r.to_dict() for r in plan], total=len(plan), rescan_needed=True)
+                       refactorings=[r.to_dict() for r in plan], total=len(plan), rescan_needed=True,
+                       ignored=len(known), **extra)
         lines = [f"## Refactoring plan: {len(plan)} step(s), in the order to do them"
                  + (f", involving `{component}`" if component else "")]
         for k, r in enumerate(plan[:40], 1):
             lines.append(f"{k}. **{r.title}** ({r.effort}). {r.why}")
             lines += [f"   - {s}" for s in r.steps]
-        return _ok("\n".join(lines), refactorings=[r.to_dict() for r in plan[:40]], total=len(plan))
+        return _ok("\n".join(lines) + known_note(len(known)), refactorings=[r.to_dict() for r in plan[:40]],
+                   total=len(plan), ignored=len(known), **extra)
     found = find_issues(graph)
     if node is not None:
         found = [i for i in found if node.id in i.components]
+    found, known = mark(found, ignored)
     lines = [f"## {len(found)} issue(s)" + (f" involving `{component}`" if component else "")]
     for i in found[:60]:
         where = ", ".join(
@@ -770,6 +791,7 @@ def tool_find_issues(graph: CodeGraph, component: str = "", refactor: bool = Fal
         sure = "" if i.confidence == "high" else " (check)"
         lines.append(f"- **{i.severity}**{sure}: {i.title}. {where}. Fix: {i.fix}")
     return _ok(
-        "\n".join(lines),
+        "\n".join(lines) + known_note(len(known)),
         issues=[i.to_dict() for i in found[:60]], total=len(found), blind_spots=blind_spots(graph),
+        ignored=len(known), **extra,
     )

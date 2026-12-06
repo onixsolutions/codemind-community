@@ -295,7 +295,8 @@ def create_server(
             elif name == "index_file":
                 text = tool_index_file(graph, codemind_dir, arguments.get("path", ""))
             elif name == "find_issues":
-                text = tool_find_issues(graph, arguments.get("component", ""), bool(arguments.get("refactor")))
+                text = tool_find_issues(graph, arguments.get("component", ""), bool(arguments.get("refactor")),
+                                        codemind_dir=codemind_dir)
             elif name == "view_graph":
                 text = tool_view_graph(graph, codemind_dir, arguments.get("component", ""))
             elif name == "add_component":

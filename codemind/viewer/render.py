@@ -103,7 +103,8 @@ def _stale(graph: CodeGraph, edge_rows: list, evidence: dict, use_missing: bool)
     }
 
 
-def build_view_data(graph: CodeGraph, root: Path | None = None) -> dict:
+def build_view_data(graph: CodeGraph, root: Path | None = None,
+                    codemind_dir: Path | None = None) -> dict:
     """The compact data the page needs: nodes, edges between known nodes, folder groups.
 
     Args:
@@ -111,6 +112,8 @@ def build_view_data(graph: CodeGraph, root: Path | None = None) -> dict:
         root: The project folder. When given, its absolute path goes into the page so file
             locations can open in an editor. The page is written on this computer and sent
             nowhere; leave it out for a page that will be shared.
+        codemind_dir: The ``.codemind`` folder. When given, findings listed in its ``ignore.yml``
+            reach the page marked as ignored, so it can grey them out.
     """
     nodes = list(graph.nodes.values())
     index = {n.id: i for i, n in enumerate(nodes)}
@@ -170,7 +173,19 @@ def build_view_data(graph: CodeGraph, root: Path | None = None) -> dict:
             elif e.kind == "calls" and meta.get("method"):
                 evidence[str(len(edge_rows) - 1)] = {"via": "", "method": meta["method"], "items": []}
 
+    from codemind.analysis.ignore import ignore_command, read_ignored
     from codemind.analysis.issues import blind_spots, find_issues
+
+    ignored, ignore_error = read_ignored(codemind_dir)
+
+    def known(key: str, command: str) -> dict:
+        """Whether a finding is ignored and why, and the command that changes that."""
+        entry = ignored.get(key)
+        return {
+            "key": key, "ignored": entry is not None,
+            "ignore_reason": entry.reason if entry else "", "ignore_date": entry.date if entry else "",
+            "ignore_command": ignore_command(command, key, undo=entry is not None),
+        }
 
     issues = []
     for issue in find_issues(graph):
@@ -181,6 +196,7 @@ def build_view_data(graph: CodeGraph, root: Path | None = None) -> dict:
             "kind": issue.kind, "severity": issue.severity, "confidence": issue.confidence,
             "title": issue.title, "detail": issue.detail, "fix": issue.fix,
             "locations": issue.locations, "nodes": refs, "request": issue.fix_request(),
+            **known(issue.key, "issues"),
         })
     from codemind.analysis.refactor import find_refactorings, use_data_missing
 
@@ -191,6 +207,7 @@ def build_view_data(graph: CodeGraph, root: Path | None = None) -> dict:
             refactorings.append({
                 "kind": r.kind, "title": r.title, "why": r.why, "steps": r.steps, "effort": r.effort,
                 "evidence": r.evidence, "affected": r.affected, "nodes": refs, "request": r.request(),
+                **known(r.key, "refactor"),
             })
     keys = [k for k, _ in sorted(group_ids.items(), key=lambda kv: kv[1])]
     groups = [{"key": k, "label": lab} for k, lab in zip(keys, _labels(keys))]
@@ -206,6 +223,7 @@ def build_view_data(graph: CodeGraph, root: Path | None = None) -> dict:
         "issues": issues,
         "refactorings": refactorings,
         "blind_spots": blind_spots(graph),
+        "ignore_file_error": ignore_error,
         "stale": _stale(graph, edge_rows, evidence, use_data_missing(graph)),
         "groups": groups,
         "stats": {
@@ -226,11 +244,12 @@ def render_html(data: dict, focus: str | None = None) -> str:
 
 
 def write_view(graph: CodeGraph, out_file: Path, focus: str | None = None,
-               root: Path | None = None) -> Path:
-    """Write the page atomically and return its path. *root* is the project folder (see
-    :func:`build_view_data`); without it the page shows locations as plain text."""
+               root: Path | None = None, codemind_dir: Path | None = None) -> Path:
+    """Write the page atomically and return its path. *root* is the project folder and
+    *codemind_dir* its ``.codemind`` folder (see :func:`build_view_data`); without the first the
+    page shows locations as plain text, without the second no finding is marked as ignored."""
     out_file.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_file.with_name(f".{out_file.name}.tmp")
-    tmp.write_text(render_html(build_view_data(graph, root), focus), encoding="utf-8")
+    tmp.write_text(render_html(build_view_data(graph, root, codemind_dir), focus), encoding="utf-8")
     tmp.replace(out_file)
     return out_file

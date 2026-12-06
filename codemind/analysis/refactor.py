@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field
 
+from codemind.analysis.ignore import members_key
 from codemind.analysis.issues import _cycle_path, _loc, _where, injection_groups
 from codemind.core.graph import EDGE_CALLS, EDGE_CROSS_LAYER, EDGE_INJECTS, CodeGraph, GraphNode
 
@@ -48,6 +49,7 @@ class Refactoring:
     evidence: list[dict] = field(default_factory=list)   # {"component", "file", "line", "note"}
     affected: list[str] = field(default_factory=list)    # names of components that depend on the change
     components: list[str] = field(default_factory=list)  # node ids, the first is the main one
+    key: str = ""                                        # stable identity, see Issue.key
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -142,6 +144,7 @@ def _break_cycles(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> lis
                  "injection the framework may refuse to start."),
             steps=steps, evidence=evidence, affected=_dependents(graph, a_id),
             components=[a_id, b_id] + [i for i in path[:-1] if i not in (a_id, b_id)],
+            key=f"break_cycle:{members_key(group)}",
         ))
     return out
 
@@ -162,6 +165,7 @@ def _unused_dependencies(graph: CodeGraph) -> list[Refactoring]:
                    "constructor parameter or @Autowired), then compile."],
             evidence=[{**_loc(node, node.line), "note": "declared, never referenced in the class"}],
             components=[node.id] + [n.id for n in graph.nodes.values() if n.name in unused][:4],
+            key=f"unused_dependency:{node.id}:{','.join(sorted(unused))}",
         ))
     return out
 
@@ -211,6 +215,7 @@ def _wrong_layers(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> lis
                            "note": f"{c['sites']} call(s) to {dst.name}" if c.get("sites") else f"uses {dst.name}"},
                           _loc(dst, dst.line)],
                 affected=_dependents(graph, src.id), components=[src.id, dst.id],
+                key=f"wrong_layer:{src.id}:{dst.id}",
             ))
     return out
 
@@ -266,6 +271,7 @@ def _http_in_components(graph: CodeGraph) -> list[Refactoring]:
             evidence=[{**_loc(node, d.get("line", 0)), "note": f"{d.get('method', '')} {d.get('path', '')}".strip()}
                       for d in details[:4]] or [_loc(node, node.line)],
             affected=_dependents(graph, node.id), components=[node.id] + ([owner.id] if owner else []),
+            key=f"http_in_component:{node.id}",
         ))
     return out
 
@@ -350,6 +356,7 @@ def _split_classes(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> li
             steps=steps,
             evidence=[{**_loc(node, node.line), "note": f"{len(names)} dependencies: {', '.join(names)}"}],
             affected=_dependents(graph, node.id), components=[node.id],
+            key=f"split_class:{node.id}",
         ))
     return out
 

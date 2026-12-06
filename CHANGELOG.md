@@ -11,6 +11,24 @@ All notable changes to CodeMind are documented here.
   Code (the default), Cursor or IntelliJ IDEA under "Editor"; the choice is remembered in the
   browser. The copy buttons stay. For this the page holds the project's folder path on your
   computer; `codemind view --no-editor-links` writes a page without it, for sharing.
+- **Mark a finding as known.** `codemind issues --ignore "<key>" --reason "why"` (and the same
+  on `codemind refactor`) records a finding you have decided about in `.codemind/ignore.yml`, a
+  plain YAML file to commit; `--unignore` removes it. Every finding now prints a stable key
+  (its kind, its component and the path or target, never a line number or a position in the
+  list). Ignored findings are hidden from both commands, which say how many; `--all` shows them
+  marked, and `codemind refactor` gains `--all`. The `find_issues` tool leaves them out and
+  says how many. On the graph page they are greyed under a toggle and left out of the counts,
+  and each finding has a button that copies the command to mark it. A key that matches no
+  finding is refused; entries that no longer match anything are pointed out; a file that cannot
+  be read hides nothing and is reported.
+- **`codemind issues --fail-on <severity>` for CI:** exits with status 1 when a finding of that
+  severity or worse (`error`, `warning`, `info`) is not ignored. Works with `--json` too.
+
+### Changed
+- JSON from `codemind issues` and `codemind refactor` has new fields: `key`, `ignored` (and
+  `ignore_reason`, `ignore_date` when ignored) on each finding, and `ignored_count`. No field
+  was renamed or removed.
+- `codemind issues --all` now also includes ignored findings.
 
 ### Fixed
 - **The graph page says when the graph is from an older scan.** A graph scanned before 0.6.0 has

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.tree import Tree
@@ -983,16 +984,83 @@ def _print_json(data: dict) -> None:
     sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
+def _edit_ignore_file(project: CodemindProject, graph: CodeGraph, ignore: list[str],
+                      unignore: list[str], reason: str) -> None:
+    """Add or remove entries in .codemind/ignore.yml, say what happened, and stop."""
+    from codemind.analysis.ignore import IgnoreFileError, add_ignored, remove_ignored
+    from codemind.analysis.issues import find_issues
+    from codemind.analysis.refactor import find_refactorings
+
+    known = {f.key: f.title for f in [*find_issues(graph), *find_refactorings(graph)]}
+    unknown = [k for k in ignore if k not in known]
+    if unknown:
+        for k in unknown:
+            console.print(f"[red]✗[/red] No finding has the key [bold]{escape(k)}[/bold].")
+        console.print("  Keys are printed under each finding by [cyan]codemind issues --all[/cyan] and "
+                      "[cyan]codemind refactor --all[/cyan]. Put the key in quotes.")
+        raise typer.Exit(1)
+    try:
+        if ignore:
+            path = add_ignored(project.codemind_dir, ignore, reason)
+            for k in ignore:
+                console.print(f"  [green]✓[/green] Marked as known: {escape(known[k])}")
+            console.print(f"  [dim]Recorded in {path.relative_to(project.root).as_posix()}"
+                          + (f" with the reason: {escape(reason)}" if reason else
+                             "; add --reason \"why\" to record the reason") + ".[/dim]")
+        if unignore:
+            removed = remove_ignored(project.codemind_dir, unignore)
+            for k in unignore:
+                if k in removed:
+                    console.print(f"  [green]✓[/green] Shown again: {escape(known.get(k, k))}")
+                else:
+                    console.print(f"  [yellow]○[/yellow] {escape(k)} was not in the ignore file.")
+    except IgnoreFileError as exc:
+        console.print(f"[red]✗[/red] {escape(str(exc))}. Fix or delete the file, then try again; "
+                      "nothing was changed.")
+        raise typer.Exit(1) from exc
+    raise typer.Exit(0)
+
+
+def _ignore_notes(graph: CodeGraph, ignored: dict, error: str) -> list[str]:
+    """Lines about the ignore file itself: unreadable, or holding keys no finding has any more."""
+    from codemind.analysis.issues import find_issues
+    from codemind.analysis.refactor import find_refactorings
+
+    if error:
+        return [f"[yellow]![/yellow] {escape(error)}. Nothing is hidden until the file is fixed."]
+    if not ignored:
+        return []
+    live = {f.key for f in [*find_issues(graph), *find_refactorings(graph)]}
+    gone = sorted(k for k in ignored if k not in live)
+    if not gone:
+        return []
+    shown = ", ".join(escape(k) for k in gone[:3]) + (f" and {len(gone) - 3} more" if len(gone) > 3 else "")
+    return [f"[dim]{len(gone)} entr{'y' if len(gone) == 1 else 'ies'} in .codemind/ignore.yml no longer "
+            f"match a finding (fixed, renamed or moved): {shown}. Remove with --unignore.[/dim]"]
+
+
 @app.command()
 def issues(
     path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     as_json: bool = typer.Option(False, "--json", help="Print the issues as JSON"),
-    show_all: bool = typer.Option(False, "--all", help="Include informational findings"),
+    show_all: bool = typer.Option(False, "--all", help="Include informational and ignored findings"),
+    ignore: list[str] = typer.Option([], "--ignore", metavar="KEY",
+                                     help="Mark a finding as known, by its key (repeatable)"),
+    unignore: list[str] = typer.Option([], "--unignore", metavar="KEY",
+                                       help="Show a finding again (repeatable)"),
+    reason: str = typer.Option("", "--reason", help="With --ignore: why, recorded in the file"),
+    fail_on: str | None = typer.Option(
+        None, "--fail-on", metavar="SEVERITY",
+        help="Exit with status 1 if a finding of this severity or worse is not ignored: "
+             "error, warning or info"),
 ) -> None:
     """Find problems in the graph, each with its location and a suggested fix.
 
     Frontend calls no backend route serves, HTTP method mismatches, two handlers for one
     route, circular injection between beans, controllers no frontend code calls. Findings CodeMind cannot be sure of are marked "check".
+
+    A finding you have decided about (an endpoint that is planned, say) can be marked as known:
+    it is kept in .codemind/ignore.yml by its key and hidden from then on.
 
     Examples:
 
@@ -1001,45 +1069,93 @@ def issues(
       codemind issues --all
 
       codemind issues --json
+
+      codemind issues --ignore "unmatched_call:web/orders/OrderService:/api/orders/export" --reason "planned"
+
+      codemind issues --fail-on warning
     """
-    from codemind.analysis.issues import KINDS, blind_spots, find_issues
+    from codemind.analysis.ignore import finding_dict, mark, read_ignored
+    from codemind.analysis.issues import KINDS, SEVERITY_ORDER, blind_spots, find_issues
     from codemind.graph.store import GraphStore
 
+    if fail_on is not None and fail_on not in SEVERITY_ORDER:
+        raise typer.BadParameter("use error, warning or info", param_hint="--fail-on")
     project = _get_project(path)
     graph = GraphStore().load(project.codemind_dir)
     if graph is None:
         console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
         raise typer.Exit(1)
+    if ignore or unignore:
+        _edit_ignore_file(project, graph, ignore, unignore, reason)
     found = find_issues(graph)
+    ignored, ignore_error = read_ignored(project.codemind_dir)
+    live, known = mark(found, ignored)
+    failing = [] if fail_on is None else [
+        i for i in live if SEVERITY_ORDER[i.severity] <= SEVERITY_ORDER[fail_on]]
     if as_json:
-        _print_json({"ok": True, "issues": [i.to_dict() for i in found], "blind_spots": blind_spots(graph)})
-        raise typer.Exit(0)
-    shown = [i for i in found if show_all or i.severity != "info"]
+        data = {"ok": True, "issues": [finding_dict(i, ignored) for i in found],
+                "blind_spots": blind_spots(graph), "ignored_count": len(known)}
+        if ignore_error:
+            data["ignore_file_error"] = ignore_error
+        if fail_on is not None:
+            data["fail_on"] = fail_on
+            data["failed"] = bool(failing)
+        _print_json(data)
+        raise typer.Exit(1 if failing else 0)
+    shown = [i for i in found if show_all or (i.severity != "info" and i.key not in ignored)]
     console.print()
+    for line in _ignore_notes(graph, ignored, ignore_error):
+        console.print(f"  {line}")
+        console.print()
+    informational = sum(1 for i in live if i.severity == "info")
     if not shown:
-        console.print(f"  [green]✓[/green] No problems found ({len(found)} informational; see --all).")
+        rest = [f"{informational} informational"] + ([f"{len(known)} marked as known"] if known else [])
+        console.print(f"  [green]✓[/green] No problems found ({', '.join(rest)}; see --all).")
     style = {"error": "red", "warning": "yellow", "info": "cyan"}
     for i in shown:
         sure = "" if i.confidence == "high" else " [dim](check)[/dim]"
-        console.print(f"  [{style[i.severity]}]{i.severity}[/{style[i.severity]}]{sure} {i.title}")
+        entry = ignored.get(i.key)
+        tag = "" if entry is None else (
+            " [dim](ignored" + (f": {escape(entry.reason)}" if entry.reason else "")
+            + (f", {escape(entry.date)}" if entry.date else "") + ")[/dim]")
+        console.print(f"  [{style[i.severity]}]{i.severity}[/{style[i.severity]}]{sure}{tag} {escape(i.title)}")
         for loc in i.locations[:2]:
             where = f"{loc['file']}:{loc['line']}" if loc.get("line") else loc["file"]
-            console.print(f"      [dim]{where}[/dim]")
-        console.print(f"      fix: {i.fix}")
+            console.print(f"      [dim]{escape(where)}[/dim]")
+        console.print(f"      fix: {escape(i.fix)}")
+        console.print(f"      [dim]key: {escape(i.key)}[/dim]", soft_wrap=True)
         console.print()
-    hidden = len(found) - len(shown)
+    hidden_info = 0 if show_all else informational
+    hidden_known = 0 if show_all else len(known)
     counts = ", ".join(f"{sum(1 for i in found if i.kind == k)} {v.lower()}" for k, v in KINDS.items()
                        if any(i.kind == k for i in found))
     console.print(f"  [dim]{len(found)} finding(s)" + (f": {counts}." if counts else ".") +
-                  (f" {hidden} informational hidden; --all shows them." if hidden else "") + "[/dim]")
-    console.print("  [dim]`codemind view` shows them on the graph, with a fix request to copy.[/dim]")
+                  (f" {hidden_info} informational hidden; --all shows them." if hidden_info else "") +
+                  (f" {hidden_known} marked as known hidden; --all shows them." if hidden_known else "") + "[/dim]")
+    console.print("  [dim]`codemind view` shows them on the graph, with a fix request to copy. Decided "
+                  "about one? `codemind issues --ignore \"<key>\" --reason \"why\"` hides it.[/dim]")
+    if fail_on is not None:
+        if failing:
+            console.print(f"  [red]✗[/red] {len(failing)} finding(s) of severity {fail_on} or worse are not "
+                          "marked as known (--fail-on).")
+        else:
+            console.print(f"  [green]✓[/green] No finding of severity {fail_on} or worse that is not marked "
+                          "as known (--fail-on).")
     console.print()
+    if failing:
+        raise typer.Exit(1)
 
 
 @app.command()
 def refactor(
     path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     as_json: bool = typer.Option(False, "--json", help="Print the plan as JSON"),
+    show_all: bool = typer.Option(False, "--all", help="Include ignored suggestions"),
+    ignore: list[str] = typer.Option([], "--ignore", metavar="KEY",
+                                     help="Mark a suggestion as known, by its key (repeatable)"),
+    unignore: list[str] = typer.Option([], "--unignore", metavar="KEY",
+                                       help="Show a suggestion again (repeatable)"),
+    reason: str = typer.Option("", "--reason", help="With --ignore: why, recorded in the file"),
 ) -> None:
     """Suggest how to improve the way components are connected, as an ordered plan.
 
@@ -1048,12 +1164,18 @@ def refactor(
     controllers that use repositories, UI components making HTTP calls, and classes whose
     methods fall into groups that could be separate classes. These are suggestions, not errors.
 
+    A suggestion you have decided against can be marked as known: it is kept in
+    .codemind/ignore.yml by its key and hidden from then on.
+
     Examples:
 
       codemind refactor
 
       codemind refactor --json
+
+      codemind refactor --ignore "split_class:com.shop.orders.OrderService" --reason "accepted"
     """
+    from codemind.analysis.ignore import finding_dict, mark, read_ignored
     from codemind.analysis.refactor import KINDS, find_refactorings, use_data_missing
     from codemind.graph.store import GraphStore
 
@@ -1062,34 +1184,57 @@ def refactor(
     if graph is None:
         console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
         raise typer.Exit(1)
-    plan = find_refactorings(graph)
+    if ignore or unignore:
+        _edit_ignore_file(project, graph, ignore, unignore, reason)
+    found = find_refactorings(graph)
+    ignored, ignore_error = read_ignored(project.codemind_dir)
+    live, known = mark(found, ignored)
     stale = use_data_missing(graph)
     if as_json:
-        _print_json({"ok": True, "refactorings": [r.to_dict() for r in plan], "rescan_needed": stale})
+        data = {"ok": True, "refactorings": [finding_dict(r, ignored) for r in found],
+                "rescan_needed": stale, "ignored_count": len(known)}
+        if ignore_error:
+            data["ignore_file_error"] = ignore_error
+        _print_json(data)
         raise typer.Exit(0)
+    plan = found if show_all else live
     console.print()
+    for line in _ignore_notes(graph, ignored, ignore_error):
+        console.print(f"  {line}")
+        console.print()
     if stale:
         console.print("  [yellow]![/yellow] This graph was built by an older CodeMind and does not record how "
                       "dependencies are used, so most suggestions cannot be made. Run [bold cyan]codemind scan[/bold cyan].")
         console.print()
     if not plan and not stale:
-        console.print("  [green]✓[/green] Nothing to suggest: no cycles, unused dependencies, layer shortcuts or "
-                      "classes doing several jobs were found.")
+        if known:
+            console.print(f"  [green]✓[/green] Nothing else to suggest: {len(known)} suggestion(s) are marked "
+                          "as known (see --all).")
+        else:
+            console.print("  [green]✓[/green] Nothing to suggest: no cycles, unused dependencies, layer shortcuts or "
+                          "classes doing several jobs were found.")
     for k, r in enumerate(plan, 1):
-        console.print(f"  [bold]{k}. {r.title}[/bold] [dim]({KINDS[r.kind].lower()}, {r.effort})[/dim]")
-        console.print(f"     [dim]{r.why}[/dim]")
+        entry = ignored.get(r.key)
+        tag = "" if entry is None else (
+            " [dim](ignored" + (f": {escape(entry.reason)}" if entry.reason else "")
+            + (f", {escape(entry.date)}" if entry.date else "") + ")[/dim]")
+        console.print(f"  [bold]{k}. {escape(r.title)}[/bold] [dim]({KINDS[r.kind].lower()}, {r.effort})[/dim]{tag}")
+        console.print(f"     [dim]{escape(r.why)}[/dim]")
         for s in r.steps:
-            console.print(f"     • {s}")
+            console.print(f"     • {escape(s)}")
         for e in r.evidence[:3]:
             where = f"{e['file']}:{e['line']}" if e.get("line") else e["file"]
-            console.print(f"     [dim]{where}" + (f" ({e['note']})" if e.get("note") else "") + "[/dim]")
+            console.print(f"     [dim]{escape(where)}" + (f" ({escape(e['note'])})" if e.get("note") else "") + "[/dim]")
         if r.affected:
             console.print(f"     [dim]Check afterwards: {', '.join(r.affected[:8])}"
                           + (f" and {len(r.affected) - 8} more" if len(r.affected) > 8 else "") + "[/dim]")
+        console.print(f"     [dim]key: {escape(r.key)}[/dim]", soft_wrap=True)
         console.print()
     if plan:
         console.print("  [dim]In order: cycles first, splits last. `codemind view` shows each on the graph "
                       "with a request to copy into Claude Code.[/dim]")
+    if known and (plan or stale) and not show_all:
+        console.print(f"  [dim]{len(known)} suggestion(s) marked as known are hidden; --all shows them.[/dim]")
     console.print()
 
 
@@ -1136,8 +1281,14 @@ def view(
         component = graph.resolve(component).name
 
     out = write_view(graph, (output or project.codemind_dir / "graph.html").resolve(), component,
-                     root=None if no_editor_links else project.root)
+                     root=None if no_editor_links else project.root, codemind_dir=project.codemind_dir)
     console.print(f"  [green]✓[/green] Graph page written: [cyan]{out}[/cyan]")
+    from codemind.analysis.ignore import read_ignored
+
+    _entries, ignore_error = read_ignored(project.codemind_dir)
+    if ignore_error:
+        console.print(f"  [yellow]![/yellow] {escape(ignore_error)}. Nothing is hidden on the page until "
+                      "the file is fixed.")
     if not no_open:
         webbrowser.open(out.as_uri())
 

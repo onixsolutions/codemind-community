@@ -11,6 +11,7 @@ import difflib
 import re
 from dataclasses import asdict, dataclass, field
 
+from codemind.analysis.ignore import members_key
 from codemind.core.graph import EDGE_CROSS_LAYER, EDGE_INJECTS, CodeGraph, GraphNode
 from codemind.router.linker import _paths_match, _segment_match
 
@@ -35,6 +36,9 @@ class Issue:
     fix: str
     locations: list[dict] = field(default_factory=list)   # {"component", "file", "line"}
     components: list[str] = field(default_factory=list)   # node ids, the first is the main one
+    # What identifies this finding from one scan to the next (kind, component, path or target;
+    # never a list position or a line number). `.codemind/ignore.yml` holds these.
+    key: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -196,6 +200,7 @@ def _unmatched_calls(graph: CodeGraph, index: dict[str, list[str]], unread: list
                     [_loc(graph.nodes[guesses[0][2]], _route_line(graph.nodes[guesses[0][2]], guesses[0][1]))]
                     if guesses else []),
                 components=[node.id] + ([guesses[0][2]] if guesses else []),
+                key=f"unmatched_call:{node.id}:{path}",
             ))
     return issues
 
@@ -233,6 +238,7 @@ def _method_mismatches(graph: CodeGraph) -> list[Issue]:
                 fix=_method_fix(src, dst, cm, rm, ev["route"]),
                 locations=[_loc(src, ev.get("call_line", 0)), _loc(dst, ev.get("route_line", 0))],
                 components=[src.id, dst.id],
+                key=f"method_mismatch:{src.id}:{cm}:{ev['route']}",
             ))
     return issues
 
@@ -282,6 +288,7 @@ def _duplicate_routes(graph: CodeGraph) -> list[Issue]:
             fix="Give one of them a different path, or merge the two handlers into one controller.",
             locations=[_loc(n, line) for n, line in found],
             components=[n.id for n, _ in found],
+            key=f"duplicate_route:{method}:{path}",
         ))
     return issues
 
@@ -376,6 +383,7 @@ def _cycles(graph: CodeGraph) -> list[Issue]:
                  "and the calls it carries."),
             locations=[_loc(graph.nodes[i]) for i in path[:-1]],
             components=path[:-1],
+            key=f"dependency_cycle:{members_key(group)}",
         ))
     return issues
 
@@ -419,6 +427,7 @@ def _uncalled_controllers(graph: CodeGraph) -> list[Issue]:
             fix=f"If nothing else calls {node.name}, it can be removed; otherwise ignore this.",
             locations=[_loc(node, min((x for x in lines if x), default=0))],
             components=[node.id],
+            key=f"uncalled_controller:{node.id}",
         ))
     return issues
 

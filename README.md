@@ -126,8 +126,15 @@ CodeMind checks the graph for problems and gives each one its location and a sug
 
 ```bash
 codemind issues          # problems, with file:line and a fix for each
-codemind issues --json   # the same for scripts and CI
+codemind issues --json   # the same for scripts
+codemind issues --fail-on warning   # for CI: exit 1 if a warning or error is not marked as known
 ```
+
+Decided about a finding (the endpoint is planned, another service serves it)? Mark it as known
+and it stops coming up: `codemind issues --ignore "<key>" --reason "planned"`. Each finding
+prints its key, which stays the same from scan to scan. The list lives in `.codemind/ignore.yml`,
+a plain file to commit; `--all` shows what is hidden, and `codemind refactor` and the
+`find_issues` tool respect the same file. See [docs/commands.md](docs/commands.md#issues).
 
 CodeMind reads code without running it. A finding marked **check** depends on something it could
 not read; the output says what, so a clean list is never mistaken for proof. In `codemind view`
@@ -173,7 +180,7 @@ Once connected, Claude Code (or any MCP-compatible tool) is offered six tools:
 | `impact_analysis(component)` | Everything that breaks if this component changes, sorted by distance. |
 | `trace_request(path)` | The frontend classes that call an HTTP path and the backend controller that serves it. |
 | `find_components(query)` | Free-text search across names, packages and method names. |
-| `find_issues(component?, refactor?)` | Problems with file:line and a suggested fix (see `codemind issues`); with `refactor`, the refactoring plan. |
+| `find_issues(component?, refactor?)` | Problems with file:line and a suggested fix (see `codemind issues`); with `refactor`, the refactoring plan. Findings marked as known in `.codemind/ignore.yml` are left out, and the result says how many. |
 | `view_graph(component?)` | Opens the interactive picture of the graph in the browser (see `codemind view`). |
 
 Seven more tools exist but are not offered by default: `find_for_task`, `get_pattern`,

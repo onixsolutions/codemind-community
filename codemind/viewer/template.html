@@ -117,6 +117,8 @@ aside ol.steps { padding-left: 18px; margin: 6px 0; } aside ol.steps li { displa
 aside ol.steps li:hover { background: none; }
 .sure { font-size: 11px; color: var(--muted); margin-left: 4px; }
 aside li.issue { display: block; }
+aside li.known { opacity: .55; }
+aside li.known:hover { opacity: 1; }
 aside .fix { background: var(--hover); border-radius: 6px; padding: 8px; margin: 8px 0; }
 .node .flag { fill: var(--accent); }
 @media (max-width: 760px) {
@@ -166,8 +168,12 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const ISS = DATA.issues || [];
   const nodeIssues = N.map(() => []);
   ISS.forEach((iss, k) => iss.nodes.forEach(i => nodeIssues[i].push(k)));
-  const serious = i => nodeIssues[i].some(k => ISS[k].severity !== "info");
+  // A finding marked as known (.codemind/ignore.yml) stays in the data, greyed and out of the counts.
+  const serious = i => nodeIssues[i].some(k => ISS[k].severity !== "info" && !ISS[k].ignored);
+  const knownLast = (list, arr) => list.filter(k => !arr[k].ignored).concat(list.filter(k => arr[k].ignored));
   const REF = DATA.refactorings || [];
+  const refNo = []; { let n = 0; REF.forEach((r, k) => { refNo[k] = r.ignored ? "–" : ++n; }); }
+  const liveRefs = REF.filter(r => !r.ignored).length;
   const nodeRefs = N.map(() => []);
   REF.forEach((r, k) => r.nodes.forEach(i => nodeRefs[i].push(k)));
 
@@ -284,14 +290,16 @@ const DATA = /*__CODEMIND_DATA__*/null;
     go(i);
   };
   const btnIssues = document.getElementById("btnIssues");
-  const seriousCount = ISS.filter(x => x.severity !== "info").length;
+  const seriousCount = ISS.filter(x => x.severity !== "info" && !x.ignored).length;
+  const knownIssues = ISS.filter(x => x.ignored).length;
+  const infoCount = ISS.filter(x => x.severity === "info" && !x.ignored).length;
   btnIssues.textContent = `Issues (${seriousCount})`;
   btnIssues.classList.toggle("has", seriousCount > 0);
-  btnIssues.title = `${ISS.length} finding(s), ${ISS.length - seriousCount} informational`;
+  btnIssues.title = `${ISS.length} finding(s): ${infoCount} informational` + (knownIssues ? `, ${knownIssues} marked as known` : "");
   btnIssues.onclick = () => { state.sel = null; showIssues(false); refreshHighlight(); };
   const btnRefactor = document.getElementById("btnRefactor");
   const STALE = DATA.stale || {};
-  btnRefactor.textContent = `Refactor (${REF.length})` + (STALE.use_data_missing ? " · rescan" : "");
+  btnRefactor.textContent = `Refactor (${liveRefs})` + (STALE.use_data_missing ? " · rescan" : "");
   btnRefactor.classList.toggle("has", !!STALE.use_data_missing);
   btnRefactor.title = STALE.use_data_missing
     ? "This graph does not record how dependencies are used, so most suggestions could not be worked out. Run codemind scan."
@@ -603,7 +611,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       const t = el("text", { x: 11, y: H / 2 + 4 }, g); t.textContent = n.name.length > 26 ? n.name.slice(0, 25) + "…" : n.name;
       if (serious(i)) el("circle", { class: "flag", cx: W - 9, cy: H / 2, r: 4 }, g);
       const tt = el("title", {}, g); tt.textContent = `${n.name} (${n.type})\n${n.file}` +
-        (nodeIssues[i].length ? `\n${nodeIssues[i].length} issue(s), see the panel` : "") + `\nClick to select, double-click to explore from here`;
+        (nodeIssues[i].some(k => !ISS[k].ignored) ? `\n${nodeIssues[i].filter(k => !ISS[k].ignored).length} issue(s), see the panel` : "") + `\nClick to select, double-click to explore from here`;
       g.addEventListener("click", () => { state.sel = { node: i }; showNode(i); refreshHighlight(); });
       g.addEventListener("dblclick", () => go(i));
       g.addEventListener("mouseenter", () => { hoverTarget = { node: i }; refreshHighlight(); });
@@ -643,7 +651,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   function panelIntro() {
     const top = N.map(n => n.i).sort((a, b) => degree[b] - degree[a]).slice(0, 15);
     panel.innerHTML = `<h2>${esc(DATA.project || "Project")}</h2><div class="meta">Scanned ${esc(DATA.scanned_at || "")}. Page made ${esc(DATA.generated_at)}.</div>` +
-      (seriousCount ? `<h3>Issues (${seriousCount})</h3><ul>${ISS.map((_, k) => k).filter(k => ISS[k].severity !== "info").slice(0, 8).map(issueRow).join("")}</ul>` +
+      (seriousCount ? `<h3>Issues (${seriousCount})</h3><ul>${ISS.map((_, k) => k).filter(k => ISS[k].severity !== "info" && !ISS[k].ignored).slice(0, 8).map(issueRow).join("")}</ul>` +
         (seriousCount > 8 ? `<button class="act" id="allIssues">All issues</button>` : "") : "") +
       `<h3>Most connected components</h3><ul>${top.map(i => item(i, degree[i] + " links")).join("")}</ul>` +
       `<h3>How to use</h3><div class="meta">Hover a circle or line to light up what it connects to. Click to keep it lit and see details. Search for a component to see everything around it. Scroll to zoom, drag to move, Back to return.</div>` +
@@ -705,26 +713,43 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const sevLabel = s => `<span class="sev ${s}">${s}</span>`;
   function issueRow(k) {
     const x = ISS[k];
-    return `<li class="issue" data-issue="${k}">${sevLabel(x.severity)}${esc(x.title)}` +
-      (x.confidence === "high" ? "" : `<span class="sure">check</span>`) + `</li>`;
+    return `<li class="issue${x.ignored ? " known" : ""}" data-issue="${k}">${sevLabel(x.severity)}${esc(x.title)}` +
+      (x.confidence === "high" ? "" : `<span class="sure">check</span>`) +
+      (x.ignored ? `<span class="sure">known${x.ignore_reason ? ": " + esc(x.ignore_reason) : ""}</span>` : "") + `</li>`;
   }
   function wireIssues() {
     panel.querySelectorAll("li[data-issue]").forEach(li => li.onclick = () => {
       const k = +li.dataset.issue; go(ISS[k].nodes[0], k);
     });
   }
-  function showIssues(all) {
-    const rows = ISS.map((_, k) => k).filter(k => all || ISS[k].severity !== "info");
+  const ignoreFileNote = () => DATA.ignore_file_error ? `<div class="warnbox">${esc(DATA.ignore_file_error)}. Nothing is hidden until the file is fixed.</div>` : "";
+  function showIssues(all, known) {
+    const rows = knownLast(ISS.map((_, k) => k).filter(k => (all || ISS[k].severity !== "info" || ISS[k].ignored) && (known || !ISS[k].ignored)), ISS);
     const bs = DATA.blind_spots || {};
     const blind = (bs.calls_not_fully_read || []).length + (bs.controllers_without_readable_routes || []).length;
-    panel.innerHTML = `<h2>Issues</h2><div class="meta">${rows.length} shown of ${ISS.length}. Click one to see it on the graph with a suggested fix.</div>` +
-      (rows.length ? `<ul>${rows.map(issueRow).join("")}</ul>` : `<div class="hint">No problems found.</div>`) +
-      (!all && ISS.length > rows.length ? `<button class="act" id="showInfo">Show ${ISS.length - rows.length} informational</button>` : "") +
+    panel.innerHTML = `<h2>Issues</h2>` + ignoreFileNote() +
+      `<div class="meta">${rows.length} shown of ${ISS.length}. Click one to see it on the graph with a suggested fix.</div>` +
+      (rows.length ? `<ul>${rows.map(issueRow).join("")}</ul>` :
+        `<div class="hint">No problems found${knownIssues ? ` that are not marked as known` : ""}.</div>`) +
+      (!all && infoCount ? `<button class="act" id="showInfo">Show ${infoCount} informational</button>` : "") +
+      (knownIssues ? `<button class="act" id="showKnown">${known ? "Hide" : "Show"} ${knownIssues} marked as known</button>` : "") +
       `<h3>How sure is this?</h3><div class="meta">CodeMind reads the code without running it. "check" means the finding depends on something it could not read; confirm before changing code.` +
-      (blind ? ` It could not fully read ${(bs.calls_not_fully_read || []).length} frontend call(s) and the routes of ${(bs.controllers_without_readable_routes || []).length} controller(s), so a clean list is not proof.` : "") + `</div>`;
+      (blind ? ` It could not fully read ${(bs.calls_not_fully_read || []).length} frontend call(s) and the routes of ${(bs.controllers_without_readable_routes || []).length} controller(s), so a clean list is not proof.` : "") + `</div>` +
+      `<h3>Decided about one?</h3><div class="meta">Open it and copy the command that marks it as known. It is kept in <code>.codemind/ignore.yml</code> with your reason, and hidden from the lists and counts from then on.</div>`;
     wireIssues();
     const more = document.getElementById("showInfo");
-    if (more) more.onclick = () => showIssues(true);
+    if (more) more.onclick = () => showIssues(true, known);
+    const kn = document.getElementById("showKnown");
+    if (kn) kn.onclick = () => showIssues(all, !known);
+  }
+  // What the page can do about a finding someone has decided about: it cannot write files, so
+  // it hands over the command that does.
+  function knownHtml(x, what) {
+    return (x.ignored ? `<div class="warnbox"><b>Marked as known</b>${x.ignore_date ? ` on ${esc(x.ignore_date)}` : ""}` +
+        `${x.ignore_reason ? `: ${esc(x.ignore_reason)}` : " (no reason recorded)"}. It is left out of the lists and counts.</div>` : "") +
+      `<button class="act" data-copy="${esc(x.ignore_command)}">${x.ignored ? "Copy command to show it again" : "Copy command to mark as known"}</button>` +
+      `<div class="hint">${x.ignored ? "" : `Decided about this ${what}? `}This page cannot change files: paste the command in a terminal in the project` +
+      (x.ignored ? "" : ` (add <code>--reason "why"</code> to record the reason)`) + `, then run <code>codemind view</code> again.</div>`;
   }
   function showIssue(k) {
     const x = ISS[k];
@@ -737,6 +762,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       `<h3>Suggested fix</h3><div class="fix">${linkify(x.fix, x.locations.map(l => l.file).concat(x.nodes.map(i => N[i].file)))}</div>` +
       `<button class="act" data-copy="${esc(x.request)}">Copy fix request</button>` +
       `<div class="hint">Paste the fix request into Claude Code (or any assistant) to make the change, then run <code>codemind scan</code> and reload this page.</div>` +
+      knownHtml(x, "finding") +
       x.nodes.map(i => `<button class="act" data-go="${i}">Explore ${esc(N[i].name)}</button>`).join("") +
       `<button class="act" id="backToIssues">All issues</button>`;
     wire();
@@ -744,32 +770,39 @@ const DATA = /*__CODEMIND_DATA__*/null;
   }
   function refRow(k) {
     const r = REF[k];
-    return `<li class="issue" data-ref="${k}"><b>${k + 1}.</b> ${sevLabel(r.effort)}${esc(r.title)}</li>`;
+    return `<li class="issue${r.ignored ? " known" : ""}" data-ref="${k}"><b>${refNo[k]}${r.ignored ? "" : "."}</b> ${sevLabel(r.effort)}${esc(r.title)}` +
+      (r.ignored ? `<span class="sure">known${r.ignore_reason ? ": " + esc(r.ignore_reason) : ""}</span>` : "") + `</li>`;
   }
   function wireRefs() {
     panel.querySelectorAll("li[data-ref]").forEach(li => li.onclick = () => {
       const k = +li.dataset.ref; go(REF[k].nodes[0], null, k);
     });
   }
-  function showRefactors() {
+  function showRefactors(known) {
+    const knownRefs = REF.length - liveRefs;
+    const rows = knownLast(REF.map((_, k) => k).filter(k => known || !REF[k].ignored), REF);
     const stale = STALE.use_data_missing ? `<div class="warnbox"><b>Most of this plan could not be worked out.</b> ` +
       `This graph was scanned by an older CodeMind` + (DATA.scanned_at ? ` (${esc(String(DATA.scanned_at).slice(0, 10))})` : "") +
       ` and does not record how each class uses its dependencies. Unused dependencies, the lightest link in a cycle ` +
       `and classes to split were not checked. Run <code>codemind scan</code>, then <code>codemind view</code> again.</div>` : "";
-    panel.innerHTML = `<h2>Refactoring plan</h2>` + stale + `<div class="meta">${REF.length} suggestion(s), in the order to do them: ` +
+    panel.innerHTML = `<h2>Refactoring plan</h2>` + stale + ignoreFileNote() + `<div class="meta">${liveRefs} suggestion(s), in the order to do them: ` +
       `cycles first, splits last. These are improvements, not errors. Click one to see it on the graph.</div>` +
-      (REF.length ? `<ul>${REF.map((_, k) => refRow(k)).join("")}</ul>` : STALE.use_data_missing ?
+      (rows.length ? `<ul>${rows.map(refRow).join("")}</ul>` : STALE.use_data_missing ?
         `<div class="hint">Could not tell: the checks that need dependency-use data were skipped. This is not a clean result.</div>` :
+        knownRefs ? `<div class="hint">Nothing else to suggest: the rest are marked as known.</div>` :
         `<div class="hint">Nothing to suggest: no cycles, unused dependencies, layer shortcuts or classes doing several jobs.</div>`) +
+      (knownRefs ? `<button class="act" id="showKnownRefs">${known ? "Hide" : "Show"} ${knownRefs} marked as known</button>` : "") +
       `<h3>What is checked</h3><div class="meta">Dependency cycles and the lightest link to cut; injected dependencies that are never used; ` +
       `controllers that use repositories; UI components that make HTTP calls; classes whose methods fall into groups using separate dependencies. ` +
       `Only what the graph shows is suggested; naming and method length are left to you.</div>`;
     wireRefs();
+    const kn = document.getElementById("showKnownRefs");
+    if (kn) kn.onclick = () => showRefactors(!known);
   }
   function showRefactor(k) {
     const r = REF[k];
     const refFiles = r.evidence.map(e => e.file).concat(r.nodes.map(i => N[i].file));
-    panel.innerHTML = `<h2>${k + 1}. ${esc(r.title)}</h2><div>${sevLabel(r.effort)}<span class="sure">effort</span></div>` +
+    panel.innerHTML = `<h2>${r.ignored ? "" : refNo[k] + ". "}${esc(r.title)}</h2><div>${sevLabel(r.effort)}<span class="sure">effort</span></div>` +
       `<p>${esc(r.why)}</p><h3>Steps</h3><ol class="steps">${r.steps.map(s => `<li>${linkify(s, refFiles)}</li>`).join("")}</ol>` +
       `<h3>Evidence</h3>` + r.evidence.map(e => {
         const where = e.line ? `${e.file}:${e.line}` : e.file;
@@ -779,6 +812,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       (r.affected.length ? `<h3>Check afterwards (${r.affected.length})</h3><div class="meta">${r.affected.slice(0, 20).map(esc).join(", ")}</div>` : "") +
       `<button class="act" data-copy="${esc(r.request)}">Copy refactor request</button>` +
       `<div class="hint">Paste it into Claude Code to make the change, run the tests, then <code>codemind scan</code> and reload this page.</div>` +
+      knownHtml(r, "suggestion") +
       r.nodes.map(i => `<button class="act" data-go="${i}">Explore ${esc(N[i].name)}</button>`).join("") +
       `<button class="act" id="backToRefs">Whole plan</button>`;
     wire();
@@ -829,8 +863,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
       return rows.length ? `<h3>${label} (${rows.length})</h3><ul>${rows.slice(0, 200).map(([j, r]) => item(j, r.kinds.join(", "), r.first)).join("")}</ul>` : "";
     };
     panel.innerHTML = `<h2>${esc(n.name)}</h2><div class="meta">${esc(n.type)} · ${esc(n.lang)}<br><code>${fileLink(n.file, 0)}</code></div>` +
-      (nodeIssues[i].length ? `<h3>Issues (${nodeIssues[i].length})</h3><ul>${nodeIssues[i].map(issueRow).join("")}</ul>` : "") +
-      (nodeRefs[i].length ? `<h3>Refactoring (${nodeRefs[i].length})</h3><ul>${nodeRefs[i].map(refRow).join("")}</ul>` : "") +
+      (nodeIssues[i].length ? `<h3>Issues (${nodeIssues[i].filter(k => !ISS[k].ignored).length})</h3><ul>${knownLast(nodeIssues[i], ISS).map(issueRow).join("")}</ul>` : "") +
+      (nodeRefs[i].length ? `<h3>Refactoring (${nodeRefs[i].filter(k => !REF[k].ignored).length})</h3><ul>${knownLast(nodeRefs[i], REF).map(refRow).join("")}</ul>` : "") +
       (i !== state.focus ? `<button class="act" data-go="${i}">Explore from here</button>` : "") +
       `<button class="act" data-copy="${esc(n.file)}">Copy path</button>` +
       (n.extra.notes ? `<h3>Notes</h3><div>${esc(n.extra.notes)}</div>` : "") +
