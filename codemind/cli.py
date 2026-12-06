@@ -1099,11 +1099,15 @@ def view(
     path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
     output: Path | None = typer.Option(None, "--output", "-o", help="Where to write the page"),
     no_open: bool = typer.Option(False, "--no-open", help="Write the page without opening it"),
+    no_editor_links: bool = typer.Option(
+        False, "--no-editor-links",
+        help="Leave this computer's folder path out of the page (for a page you will share)"),
 ) -> None:
     """Open an interactive picture of the graph in your browser.
 
     Writes one self-contained HTML file (default .codemind/graph.html). It needs no internet
-    connection and sends nothing anywhere.
+    connection and sends nothing anywhere. File locations on the page open in your editor
+    (VS Code, Cursor or IntelliJ IDEA); for that the page holds the project's folder path.
 
     Examples:
 
@@ -1111,7 +1115,7 @@ def view(
 
       codemind view OfferController
 
-      codemind view --output docs/architecture.html --no-open
+      codemind view --output docs/architecture.html --no-open --no-editor-links
     """
     import webbrowser
 
@@ -1131,7 +1135,8 @@ def view(
     elif component:
         component = graph.resolve(component).name
 
-    out = write_view(graph, (output or project.codemind_dir / "graph.html").resolve(), component)
+    out = write_view(graph, (output or project.codemind_dir / "graph.html").resolve(), component,
+                     root=None if no_editor_links else project.root)
     console.print(f"  [green]✓[/green] Graph page written: [cyan]{out}[/cyan]")
     if not no_open:
         webbrowser.open(out.as_uri())

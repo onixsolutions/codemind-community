@@ -140,6 +140,7 @@ and open the page again.
 codemind view
 codemind view CsvDatasetImportService      # start at one component
 codemind view --no-open -o graph.html
+codemind view --no-open --no-editor-links -o docs/architecture.html   # a page to share
 ```
 
 | Option | Description |
@@ -147,6 +148,13 @@ codemind view --no-open -o graph.html
 | `--path, -p` | Project directory |
 | `--output, -o` | Where to write the page |
 | `--no-open` | Write the page without opening it |
+| `--no-editor-links` | Leave this computer's folder path out of the page (for a page you will share) |
+
+File paths and `file:line` locations on the page are links that open your editor at that line
+(VS Code, Cursor or IntelliJ IDEA, chosen under "Editor" and remembered in the browser). The
+links use the editors' URL schemes (`vscode://file/…`, `cursor://file/…`, `idea://open?file=…`),
+so the page holds the project's absolute folder path. The page is written on your computer and
+sent nowhere; use `--no-editor-links` when you attach it to a ticket or commit it.
 
 ## `issues`
 

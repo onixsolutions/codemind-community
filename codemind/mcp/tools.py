@@ -721,7 +721,7 @@ def tool_view_graph(graph: CodeGraph, codemind_dir: Path, component: str = "",
             note = f"`{component}` is not in the graph, so the page opens on the overview. "
         else:
             focus = node.name
-    out = write_view(graph, codemind_dir / "graph.html", focus or None)
+    out = write_view(graph, codemind_dir / "graph.html", focus or None, root=codemind_dir.parent)
     opened = False
     if open_browser:
         import webbrowser

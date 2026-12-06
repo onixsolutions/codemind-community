@@ -221,3 +221,64 @@ def test_long_method_lists_say_how_many_are_left_out() -> None:
     short = next(n for n in data["nodes"] if n[0] == "OrderRepository")
     assert "methods_total" not in short[6]
     assert 'id="methodFilter"' in render_html(data)                  # long lists can be searched
+
+
+# ── open in editor ───────────────────────────────────────────────────────────
+
+
+def test_page_data_carries_the_project_folder_for_editor_links(tmp_path: Path) -> None:
+    root = tmp_path / "My Project"                      # folder names with spaces are real
+    root.mkdir()
+    data = build_view_data(_graph(), root)
+    assert data["root"] == root.resolve().as_posix()
+    assert " " in data["root"] and "\\" not in data["root"]
+    assert _data_in(render_html(data))["root"] == data["root"]
+
+
+def test_no_folder_path_unless_asked() -> None:
+    assert build_view_data(_graph())["root"] == ""
+
+
+def test_page_knows_the_three_editors_and_remembers_the_choice() -> None:
+    html = render_html(build_view_data(_graph()))
+    for scheme in ('"vscode://file"', '"cursor://file"', '"idea://open?file="'):
+        assert scheme in html
+    assert 'localStorage.getItem("codemind.editor")' in html and 'localStorage.setItem("codemind.editor"' in html
+    # Storage can be blocked for a page opened from disk: every use is inside try/catch.
+    for line in html.splitlines():
+        if "localStorage." in line:
+            assert "try {" in line, line
+    assert "Copy path" in html and "Copy location" in html   # the copy buttons stay
+
+
+class TestEditorLinksFromTheCommand:
+    def _project(self, tmp_path: Path) -> Path:
+        root = tmp_path / "My Project"
+        (root / ".codemind").mkdir(parents=True)
+        (root / ".codemind" / "config.yml").write_text("project:\n  name: shop\n", encoding="utf-8")
+        GraphStore().save(_graph(), root / ".codemind")
+        return root
+
+    def test_view_puts_the_project_folder_in_the_page(self, tmp_path: Path, _no_real_browser) -> None:
+        project = self._project(tmp_path)
+        out = tmp_path / "elsewhere" / "graph.html"     # the folder is the project's, not the page's
+        result = CliRunner().invoke(app, ["view", "--path", str(project), "-o", str(out), "--no-open"])
+        assert result.exit_code == 0, result.output
+        assert _data_in(out.read_text(encoding="utf-8"))["root"] == project.resolve().as_posix()
+
+    def test_a_page_to_share_leaves_it_out(self, tmp_path: Path, _no_real_browser) -> None:
+        project = self._project(tmp_path)
+        out = tmp_path / "share.html"
+        result = CliRunner().invoke(
+            app, ["view", "--path", str(project), "-o", str(out), "--no-open", "--no-editor-links"])
+        assert result.exit_code == 0, result.output
+        html = out.read_text(encoding="utf-8")
+        assert _data_in(html)["root"] == "" and project.resolve().as_posix() not in html
+
+    def test_mcp_tool_uses_the_project_folder(self, tmp_path: Path, _no_real_browser) -> None:
+        from codemind.mcp.tools import tool_view_graph
+
+        project = self._project(tmp_path)
+        result = tool_view_graph(_graph(), project / ".codemind", open_browser=False)
+        html = Path(result.data["file"]).read_text(encoding="utf-8")
+        assert _data_in(html)["root"] == project.resolve().as_posix()

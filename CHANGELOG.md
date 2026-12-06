@@ -4,6 +4,14 @@ All notable changes to CodeMind are documented here.
 
 ## Unreleased
 
+### Added
+- **Open in editor from the graph page.** Every file path and `file:line` on the page (a
+  component's file, the call and route behind a link, issue locations, refactoring evidence and
+  the files named in fixes and steps) is a link that opens your editor at that line. Choose VS
+  Code (the default), Cursor or IntelliJ IDEA under "Editor"; the choice is remembered in the
+  browser. The copy buttons stay. For this the page holds the project's folder path on your
+  computer; `codemind view --no-editor-links` writes a page without it, for sharing.
+
 ### Fixed
 - **The graph page says when the graph is from an older scan.** A graph scanned before 0.6.0 has
   no record of how dependencies are used and no call and route behind its frontend-to-backend

@@ -57,6 +57,9 @@ aside li:hover { background: var(--hover); }
 aside li[hidden] { display: none !important; }
 aside li .k { color: var(--muted); font-size: 11px; margin-left: auto; white-space: nowrap; }
 aside code { font-size: 12px; }
+a.open { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
+aside ol.steps li, aside .fix, aside .ev { overflow-wrap: anywhere; }
+a.open:hover { color: var(--accent); text-decoration-style: solid; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
 /* The legend and the hint sit in a bar under the drawing, so nothing covers the graph. */
 .stagebar { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 6px 12px;
@@ -185,6 +188,49 @@ const DATA = /*__CODEMIND_DATA__*/null;
   N.forEach(n => { n.role = role(n); });
   const color = r => `var(--${r})`;
 
+  // ── open in editor ───────────────────────────────────────────────────────
+  // The page is a static file, so it opens files through the editors' own URL schemes. ROOT is
+  // the project folder on the computer that made the page; without it locations are plain text.
+  const ROOT = String(DATA.root || "").replace(/\/+$/, "");
+  const encPath = p => (p.startsWith("/") ? "" : "/") +
+    p.split("/").map(encodeURIComponent).join("/").replace(/^\/([A-Za-z])%3A/, "/$1:");
+  const EDITORS = {
+    vscode: ["VS Code", (p, l) => "vscode://file" + encPath(p) + (l ? ":" + l : "")],
+    cursor: ["Cursor", (p, l) => "cursor://file" + encPath(p) + (l ? ":" + l : "")],
+    idea: ["IntelliJ IDEA", (p, l) => "idea://open?file=" + encodeURIComponent(p) + (l ? "&line=" + l : "")],
+  };
+  let editor = "vscode";
+  try { const saved = localStorage.getItem("codemind.editor"); if (saved && EDITORS[saved]) editor = saved; } catch (e) { /* default */ }
+  function absPath(file) {
+    const f = String(file).replace(/\\/g, "/");
+    return /^(\/|[A-Za-z]:\/)/.test(f) ? f : ROOT + "/" + f;
+  }
+  const editorUrl = (file, line) => EDITORS[editor][1](absPath(file), +line || 0);
+  // A location as a link that opens the editor there; plain text when the page has no ROOT.
+  function fileLink(file, line, text) {
+    const shown = esc(text != null ? text : (line ? `${file}:${line}` : file));
+    if (!ROOT || !file) return shown;
+    return `<a class="open" data-file="${esc(file)}" data-line="${+line || 0}" href="${esc(editorUrl(file, line))}" title="Open in ${EDITORS[editor][0]}">${shown}</a>`;
+  }
+  function setLinks() {
+    document.querySelectorAll("a.open").forEach(a => {
+      a.href = editorUrl(a.dataset.file, a.dataset.line); a.title = "Open in " + EDITORS[editor][0];
+    });
+  }
+  // Prose (a fix, a refactoring step) that mentions known files: each mention becomes a link.
+  function linkify(text, files) {
+    const known = [...new Set(files.filter(Boolean))].sort((a, b) => b.length - a.length);
+    if (!ROOT || !known.length) return esc(text);
+    const quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp("(" + known.map(quote).join("|") + ")(?::(\\d+))?", "g");
+    let out = "", last = 0, m;
+    while ((m = re.exec(text))) {
+      out += esc(text.slice(last, m.index)) + fileLink(m[1], m[2] || 0, m[0]);
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
+  }
+
   const state = {
     view: "overview", focus: null, sel: null, depth: 1, dir: "both",
     show: Object.fromEntries(kinds.map(k => [k, k !== "imports"])), tx: 0, ty: 0, k: 1,
@@ -218,8 +264,15 @@ const DATA = /*__CODEMIND_DATA__*/null;
   controls.innerHTML =
     `<label>Depth <select id="depth"><option>1</option><option>2</option><option>3</option></select></label>` +
     `<label>Show <select id="dir"><option value="both">both directions</option><option value="in">what depends on it</option><option value="out">what it depends on</option></select></label>` +
-    kinds.map(k => `<label><input type="checkbox" data-k="${k}" ${state.show[k] ? "checked" : ""}><span class="swatch" style="background:var(--e-${k})"></span>${k.replace("_", "-")}</label>`).join("");
+    kinds.map(k => `<label><input type="checkbox" data-k="${k}" ${state.show[k] ? "checked" : ""}><span class="swatch" style="background:var(--e-${k})"></span>${k.replace("_", "-")}</label>`).join("") +
+    (ROOT ? `<label title="File locations on this page open in this editor">Editor <select id="editor">${Object.entries(EDITORS).map(([id, ed]) =>
+      `<option value="${id}"${id === editor ? " selected" : ""}>${ed[0]}</option>`).join("")}</select></label>` : "");
   controls.addEventListener("change", e => {
+    if (e.target.id === "editor") {
+      editor = e.target.value;
+      try { localStorage.setItem("codemind.editor", editor); } catch (err) { /* not remembered, that is all */ }
+      return setLinks();
+    }
     if (e.target.id === "depth") state.depth = +e.target.value;
     else if (e.target.id === "dir") state.dir = e.target.value;
     else if (e.target.dataset.k) { state.show[e.target.dataset.k] = e.target.checked; overviewLayout = null; }
@@ -594,7 +647,8 @@ const DATA = /*__CODEMIND_DATA__*/null;
         (seriousCount > 8 ? `<button class="act" id="allIssues">All issues</button>` : "") : "") +
       `<h3>Most connected components</h3><ul>${top.map(i => item(i, degree[i] + " links")).join("")}</ul>` +
       `<h3>How to use</h3><div class="meta">Hover a circle or line to light up what it connects to. Click to keep it lit and see details. Search for a component to see everything around it. Scroll to zoom, drag to move, Back to return.</div>` +
-      `<h3>About this page</h3><div class="meta">Drawn from .codemind/graph.json on this computer. Nothing is sent anywhere.</div>`;
+      `<h3>About this page</h3><div class="meta">Drawn from .codemind/graph.json on this computer. Nothing is sent anywhere.` +
+      (ROOT ? ` Underlined file locations open in your editor (choose it under Editor at the top); for that this page holds the project's folder path, ${esc(ROOT)}. Make a page to share with <code>codemind view --no-editor-links</code>.` : ` This page was made without the project's folder path, so file locations are plain text.`) + `</div>`;
     wire();
     wireIssues();
     const all = document.getElementById("allIssues");
@@ -628,7 +682,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     if (kinds[e.k] !== "cross_layer") {
       return `<div class="ev">${esc(N[e.s].name)} <b>${kindName(e.k)}</b> ${esc(N[e.t].name)}` +
         (ev && ev.method ? ` (method <code>${esc(ev.method)}</code>)` : "") +
-        `<div class="meta">${esc(N[e.s].file)}</div></div>`;
+        `<div class="meta">${fileLink(N[e.s].file, 0)}</div></div>`;
     }
     if (!ev || !ev.has_evidence) return `<div class="ev warn">This graph was made before CodeMind recorded why links exist. Run <code>codemind scan</code> again to see the call and route behind this link.</div>`;
     const how = { template_input: "The frontend component passes the URL to a child component in its template.",
@@ -638,11 +692,11 @@ const DATA = /*__CODEMIND_DATA__*/null;
       const clash = cm !== "*" && rm !== "*" && cm !== rm;
       return `<div class="ev">` +
         `<div><span class="m">${esc(cm)}</span><code>${esc(cp)}</code></div>` +
-        `<div class="meta">${esc(N[e.s].name)} · ${esc(loc(N[e.s].file, cl))}</div>` +
+        `<div class="meta">${esc(N[e.s].name)} · ${fileLink(N[e.s].file, cl)}</div>` +
         (code ? `<div class="meta"><code>${esc(code)}</code></div>` : "") +
         `<div style="margin:6px 0 2px">matches</div>` +
         `<div><span class="m">${esc(rm)}</span><code>${esc(rp)}</code></div>` +
-        `<div class="meta">${esc(N[e.t].name)} · ${esc(loc(N[e.t].file, rl))}</div>` +
+        `<div class="meta">${esc(N[e.t].name)} · ${fileLink(N[e.t].file, rl)}</div>` +
         (clash ? `<div class="warn">HTTP methods differ: the frontend sends ${esc(cm)}, the route takes ${esc(rm)}.</div>` : "") +
         `<button class="act" data-copy="${esc(loc(N[e.s].file, cl))}">Copy caller location</button><button class="act" data-copy="${esc(loc(N[e.t].file, rl))}">Copy route location</button>` +
         `</div>`;
@@ -678,9 +732,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
       `<p>${esc(x.detail)}</p>` +
       `<h3>Where</h3>` + x.locations.map(l => {
         const where = l.line ? `${l.file}:${l.line}` : l.file;
-        return `<div class="ev"><b>${esc(l.component)}</b><div class="meta">${esc(where)}</div><button class="act" data-copy="${esc(where)}">Copy location</button></div>`;
+        return `<div class="ev"><b>${esc(l.component)}</b><div class="meta">${fileLink(l.file, l.line)}</div><button class="act" data-copy="${esc(where)}">Copy location</button></div>`;
       }).join("") +
-      `<h3>Suggested fix</h3><div class="fix">${esc(x.fix)}</div>` +
+      `<h3>Suggested fix</h3><div class="fix">${linkify(x.fix, x.locations.map(l => l.file).concat(x.nodes.map(i => N[i].file)))}</div>` +
       `<button class="act" data-copy="${esc(x.request)}">Copy fix request</button>` +
       `<div class="hint">Paste the fix request into Claude Code (or any assistant) to make the change, then run <code>codemind scan</code> and reload this page.</div>` +
       x.nodes.map(i => `<button class="act" data-go="${i}">Explore ${esc(N[i].name)}</button>`).join("") +
@@ -714,12 +768,13 @@ const DATA = /*__CODEMIND_DATA__*/null;
   }
   function showRefactor(k) {
     const r = REF[k];
+    const refFiles = r.evidence.map(e => e.file).concat(r.nodes.map(i => N[i].file));
     panel.innerHTML = `<h2>${k + 1}. ${esc(r.title)}</h2><div>${sevLabel(r.effort)}<span class="sure">effort</span></div>` +
-      `<p>${esc(r.why)}</p><h3>Steps</h3><ol class="steps">${r.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` +
+      `<p>${esc(r.why)}</p><h3>Steps</h3><ol class="steps">${r.steps.map(s => `<li>${linkify(s, refFiles)}</li>`).join("")}</ol>` +
       `<h3>Evidence</h3>` + r.evidence.map(e => {
         const where = e.line ? `${e.file}:${e.line}` : e.file;
         return `<div class="ev"><b>${esc(e.component)}</b>${e.note ? ` <span class="meta">${esc(e.note)}</span>` : ""}` +
-          `<div class="meta">${esc(where)}</div><button class="act" data-copy="${esc(where)}">Copy location</button></div>`;
+          `<div class="meta">${fileLink(e.file, e.line)}</div><button class="act" data-copy="${esc(where)}">Copy location</button></div>`;
       }).join("") +
       (r.affected.length ? `<h3>Check afterwards (${r.affected.length})</h3><div class="meta">${r.affected.slice(0, 20).map(esc).join(", ")}</div>` : "") +
       `<button class="act" data-copy="${esc(r.request)}">Copy refactor request</button>` +
@@ -773,7 +828,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
       const rows = [...byOther.entries()];
       return rows.length ? `<h3>${label} (${rows.length})</h3><ul>${rows.slice(0, 200).map(([j, r]) => item(j, r.kinds.join(", "), r.first)).join("")}</ul>` : "";
     };
-    panel.innerHTML = `<h2>${esc(n.name)}</h2><div class="meta">${esc(n.type)} · ${esc(n.lang)}<br><code>${esc(n.file)}</code></div>` +
+    panel.innerHTML = `<h2>${esc(n.name)}</h2><div class="meta">${esc(n.type)} · ${esc(n.lang)}<br><code>${fileLink(n.file, 0)}</code></div>` +
       (nodeIssues[i].length ? `<h3>Issues (${nodeIssues[i].length})</h3><ul>${nodeIssues[i].map(issueRow).join("")}</ul>` : "") +
       (nodeRefs[i].length ? `<h3>Refactoring (${nodeRefs[i].length})</h3><ul>${nodeRefs[i].map(refRow).join("")}</ul>` : "") +
       (i !== state.focus ? `<button class="act" data-go="${i}">Explore from here</button>` : "") +

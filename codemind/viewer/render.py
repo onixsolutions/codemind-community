@@ -103,8 +103,15 @@ def _stale(graph: CodeGraph, edge_rows: list, evidence: dict, use_missing: bool)
     }
 
 
-def build_view_data(graph: CodeGraph) -> dict:
-    """The compact data the page needs: nodes, edges between known nodes, folder groups."""
+def build_view_data(graph: CodeGraph, root: Path | None = None) -> dict:
+    """The compact data the page needs: nodes, edges between known nodes, folder groups.
+
+    Args:
+        graph: The graph to draw.
+        root: The project folder. When given, its absolute path goes into the page so file
+            locations can open in an editor. The page is written on this computer and sent
+            nowhere; leave it out for a page that will be shared.
+    """
     nodes = list(graph.nodes.values())
     index = {n.id: i for i, n in enumerate(nodes)}
     group_of = _groups([n.file or n.package or "." for n in nodes])
@@ -189,6 +196,7 @@ def build_view_data(graph: CodeGraph) -> dict:
     groups = [{"key": k, "label": lab} for k, lab in zip(keys, _labels(keys))]
     return {
         "project": graph.project,
+        "root": Path(root).resolve().as_posix() if root else "",
         "scanned_at": graph.scanned_at,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "kinds": list(EDGE_KINDS),
@@ -217,10 +225,12 @@ def render_html(data: dict, focus: str | None = None) -> str:
     return template.replace("/*__CODEMIND_DATA__*/null", payload, 1)
 
 
-def write_view(graph: CodeGraph, out_file: Path, focus: str | None = None) -> Path:
-    """Write the page atomically and return its path."""
+def write_view(graph: CodeGraph, out_file: Path, focus: str | None = None,
+               root: Path | None = None) -> Path:
+    """Write the page atomically and return its path. *root* is the project folder (see
+    :func:`build_view_data`); without it the page shows locations as plain text."""
     out_file.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_file.with_name(f".{out_file.name}.tmp")
-    tmp.write_text(render_html(build_view_data(graph), focus), encoding="utf-8")
+    tmp.write_text(render_html(build_view_data(graph, root), focus), encoding="utf-8")
     tmp.replace(out_file)
     return out_file

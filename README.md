@@ -10,7 +10,7 @@ CodeMind is a local-first knowledge graph for software projects. It lives inside
 
 With the graph you can:
 
-- **See it:** `codemind view` opens an interactive map in your browser. Click any link to see the code that created it, with file and line.
+- **See it:** `codemind view` opens an interactive map in your browser. Click any link to see the code that created it, with file and line, and click a location to open it in your editor.
 - **Find what is broken:** `codemind issues` lists frontend calls no backend route serves, HTTP method mismatches, duplicate routes and circular injection, each with a suggested fix.
 - **Plan improvements:** `codemind refactor` gives an ordered refactoring plan: cycles to cut, unused dependencies, controllers that use repositories, classes doing several jobs.
 - **Give your AI assistant structure:** six MCP tools let Claude Code, Cursor and other MCP clients ask *"what depends on X?"*, *"what breaks if I change Y?"* and *"which Angular service calls `/api/offers`?"* and get answers from the graph.
