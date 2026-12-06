@@ -2,7 +2,7 @@
 
 All notable changes to CodeMind are documented here.
 
-## Unreleased
+## 0.6.0 (2026-12-06)
 
 ### Added
 - **A picture of your codebase: `codemind view`.** Opens an interactive page in the browser: an
