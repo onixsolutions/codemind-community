@@ -18,6 +18,7 @@ the current directory; where it is an option it is `--path/-p`.
 | `query` | Query the graph (task / connections / impact / pattern) |
 | `view` | Open the interactive graph page |
 | `path` | How two components are connected: the shortest chain of links |
+| `trace` | Live requests of a running Java backend on the graph page (development only) |
 | `issues` | Problems in the graph, each with a suggested fix |
 | `refactor` | An ordered refactoring plan |
 | `context` | Assemble a context bundle for an AI prompt |
@@ -194,6 +195,67 @@ When no chain joins the two, the command says so and exits with status 0: CodeMi
 without running it, so a connection made at run time is not in the graph, and "no path" is not
 proof that they are unrelated. A name the graph does not have exits with status 1. When several
 components share a name, the output says which one was used and how to pick another.
+
+## `trace`
+
+For development, not production. Shows real requests of a Java backend you run on your
+computer on the graph page: what ran, in what order, how long it took, which SQL ran and where
+it threw. No variable values, request or response bodies, or headers are recorded.
+
+The OpenTelemetry Java agent records; CodeMind writes its settings to
+`.codemind/trace-agent.properties` (per computer, added to `.codemind/.gitignore`), listens on
+`127.0.0.1` for what the agent sends, and serves the graph page with a **Live** list at
+`http://127.0.0.1:<port>/`. Requests are kept in memory (the most recent 50) and are gone when
+the command stops. Stop it with Ctrl+C.
+
+```bash
+codemind trace --get-agent                              # once: download and verify the agent
+codemind trace                                          # then start the backend as printed
+codemind trace --agent-jar ~/tools/opentelemetry-javaagent.jar --port 4320
+codemind trace --package com.shop.orders --package com.shop.billing
+```
+
+| Option | Description |
+|--------|-------------|
+| `--path, -p` | Project directory |
+| `--port` | Port to listen on, on 127.0.0.1 (default 4318, the usual OTLP port; 0 picks a free one) |
+| `--agent-jar` | Your `opentelemetry-javaagent.jar`, so the printed commands are ready to run |
+| `--get-agent` | Download the pinned agent release (2.34.0, 26.6 MB) from the OpenTelemetry project's GitHub releases, check its size and SHA-256, keep it in `~/.codemind/agents`, and exit. Nothing is downloaded without this option |
+| `--package` | Record only classes in this Java package and below (repeat for more) |
+| `--shell` | Print the start commands for `posix`, `powershell` or `cmd` (default: this computer's) |
+| `--no-open` | Do not open the page in the browser |
+
+**What the agent is told to record.** HTTP requests and SQL statements (recorded by the agent
+itself; values in SQL are masked, and the setting is written out so it stays on), the methods
+of the project's controllers, services and repositories (from the graph: controllers first,
+then services, then repositories, up to 20,000 classes; what is left out is printed and shown
+on the page), and the framework's call of each controller method (the agent's controller
+telemetry, an experimental setting of the agent), so a request rejected while it is read shows
+where. Traces go to CodeMind only; metrics and logs are not exported.
+
+**Starting the backend.** The command prints the two JVM options and the start line for a jar,
+Maven (`spring-boot:run` with `-Dspring-boot.run.jvmArguments=...`), Gradle (run the jar from
+`bootJar`, or the `bootRun { jvmArgs(...) }` lines for `build.gradle` or `build.gradle.kts`)
+and an IDE, with paths quoted for the shell, so paths with spaces work.
+
+**On the page.** Live lists requests newest first with status, duration and time; failed ones
+(status 400 or more, or an error) are marked, and the list can be filtered by path, limited to
+failures, and cleared. A request shows its steps in order with their durations, the SQL, the
+exception (with the stack frames that are in classes the graph knows, as links that open your
+editor), and the request drawn on the Flow layout, numbered in order. The frontend services and
+screens shown on the left are read from the code: the browser is not recorded. When a request
+failed and no exception was recorded, the page says so, with the status and how far it got,
+and that the reason was not recorded. A component's panel lists the recorded requests that ran
+through it. If most of the project classes the agent recorded are not in the graph, the page
+says the graph is probably stale and asks for `codemind scan`.
+
+**Supported.** Java backends only. The agent's documentation lists Java 8 and later and Spring
+Web MVC 3.1 and later. Tried with agent 2.34.0 on Java 17 with Spring Boot 4.2 and 2.7. When
+the graph has no Java code the command says that only Java backends are supported.
+
+**Cost.** Measured on Spring PetClinic REST (Java 17, one Mac): ready after 15 to 25 seconds
+without the agent, 28 to 29 seconds with it and CodeMind's settings, so roughly 10 to 15 seconds
+more; the median time of one simple request stayed between 6 and 10 ms either way.
 
 ## `issues`
 

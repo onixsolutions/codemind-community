@@ -2,6 +2,25 @@
 
 All notable changes to CodeMind are documented here.
 
+## Unreleased
+
+### Added
+- **Live requests of a Java backend: `codemind trace` (for development).** Shows real
+  requests of a Java backend running on your computer on the graph page: the endpoint and its
+  status, the controller, service and repository methods that ran, in order, with their
+  durations, the SQL statements, and where an exception was thrown, with the stack frames in
+  your code as links to your editor. It records what ran, in what order, how long it took,
+  which SQL ran and where it threw; no variable values, request or response bodies, or headers.
+  The OpenTelemetry Java agent records: CodeMind writes its settings from the graph, listens on
+  127.0.0.1 only, keeps the most recent 50 requests in memory, and serves the page with a Live
+  list (newest first, failed requests marked, a filter by path, a clear button). A failed
+  request with no recorded exception says so, with its status and how far it got. The command
+  prints how to start the backend (jar, Maven, Gradle, an IDE; POSIX shells, PowerShell, cmd).
+  `--get-agent` downloads the pinned agent release (2.34.0) when you ask, after checking its
+  size and SHA-256; nothing is downloaded otherwise. `--package` limits what is recorded.
+  `.codemind/trace-agent.properties` is per computer and added to `.codemind/.gitignore`.
+  `codemind view` is unchanged.
+
 ## 0.7.0 — 2026-12-06
 
 ### Added

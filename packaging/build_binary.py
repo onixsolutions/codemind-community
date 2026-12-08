@@ -55,6 +55,9 @@ def build() -> Path:
         sys.executable, "-m", "PyInstaller",
         "--onedir", "--name", "codemind", "--noconfirm", "--clean", "--log-level", "WARN",
         "--collect-data", "codemind",
+        # Commands import their modules inside the command (for a fast start); collect every
+        # submodule so none, such as codemind.trace, is left out of the program.
+        "--collect-submodules", "codemind",
         "--copy-metadata", "mcp",
         "--copy-metadata", "codemind-sh",
         "--distpath", str(out_dir),

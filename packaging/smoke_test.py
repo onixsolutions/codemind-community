@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.request
 from pathlib import Path
 
 JAVA_CONTROLLER = """package app;
@@ -128,6 +131,41 @@ class Client:
 LOG: list[str] = []
 
 
+def check_trace(exe: str, project: Path, env: dict[str, str]) -> None:
+    """`codemind trace`: its help, then the listener itself (which imports the trace module,
+    so a build that left the module out fails here), on a free port, stopped afterwards."""
+    out = subprocess.run([exe, "trace", "--help"], capture_output=True, encoding="utf-8", env=env)
+    assert out.returncode == 0 and "--get-agent" in out.stdout, f"FAIL: trace --help\n{out.stdout}\n{out.stderr}"
+    proc = subprocess.Popen(
+        [exe, "trace", "--path", str(project), "--port", "0", "--no-open"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(env, COLUMNS="200"), encoding="utf-8",
+    )
+    lines: list[str] = []
+    threading.Thread(target=lambda: lines.extend(proc.stdout), daemon=True).start()
+    try:
+        deadline, url = time.time() + 60, None
+        while time.time() < deadline and url is None and proc.poll() is None:
+            found = re.search(r"Listening on (http://127\.0\.0\.1:\d+/)", "".join(lines))
+            url = found.group(1) if found else None
+            time.sleep(0.2)
+        assert url, "FAIL: trace did not start listening\n" + "".join(lines)
+        with urllib.request.urlopen(url, timeout=10) as page:
+            assert '"live":true' in page.read().decode("utf-8"), "FAIL: trace serves no live page"
+        empty = urllib.request.Request(url + "v1/traces", data=b"", headers={"Content-Type": "application/x-protobuf"})
+        with urllib.request.urlopen(empty, timeout=10) as reply:
+            assert reply.status == 200, f"FAIL: an empty export got {reply.status}"
+        with urllib.request.urlopen(url + "live.json", timeout=10) as reply:
+            assert json.loads(reply.read())["requests"] == [], "FAIL: live.json"
+        settings = (project / ".codemind" / "trace-agent.properties").read_text(encoding="utf-8")
+        assert "app.OfferController[" in settings, f"FAIL: agent settings\n{settings}"
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
 def say(message: str) -> None:
     """Print a result line and remember it for the CI annotation."""
     print(message, flush=True)
@@ -200,6 +238,9 @@ def run() -> None:
         client = Client(exe, project, env)
         say(f"second serve start: initialize after {client.initialize():.2f}s")
         client.close()
+
+        check_trace(exe, project, env)
+        say("trace (live request listener and page): ok")
 
         out = subprocess.run(
             [exe, "scaffold", "service", "SmokeCheck", "--dry-run"],

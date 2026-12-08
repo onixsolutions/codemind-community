@@ -171,6 +171,64 @@ A graph scanned before 0.6.0 does not record how dependencies are used, so most 
 cannot be worked out. The command, the page (a banner) and the tool all say so and ask for
 `codemind scan`, rather than showing a short list.
 
+## Live requests of a Java backend: `codemind trace`
+
+For development, not production. `codemind trace` shows real requests of a Java backend you run
+on your computer, on the same graph page: the endpoint hit and its status, the controller,
+service and repository methods that ran, in order, with their durations, the SQL statements,
+and where an exception was thrown. That is all it claims: what ran, in what order, how long it
+took, which SQL ran and where it threw. It does not record variable values, request or response
+bodies, or headers, so it cannot say why a value is what it is.
+
+Recording is done by the [OpenTelemetry Java agent](https://opentelemetry.io/docs/zero-code/java/agent/)
+(one jar, attached with `-javaagent:`, no code change). CodeMind writes the agent's settings
+from the graph (which controllers, services and repositories to record), listens on
+`127.0.0.1` only, and serves the graph page with a **Live** list.
+
+```bash
+codemind trace --get-agent    # once, if you do not have the agent: downloads it (see below)
+codemind trace                # writes the settings, prints how to start your backend, opens the page
+```
+
+`codemind trace` prints the start command for a jar, Maven (`spring-boot:run`), Gradle and an
+IDE, quoted for your shell (`--shell posix|powershell|cmd` for another). Start the backend that
+way, use the application, and choose **Live**: newest requests first, failed ones marked, a
+filter by path. Click a request to see what it ran through, drawn on the request flow, with
+each step's time, the SQL, and the stack frames in your code that open in your editor. A
+component's panel lists the recorded requests that ran through it.
+
+- **Getting the agent.** CodeMind downloads nothing on its own. `codemind trace --get-agent`
+  downloads the agent release pinned in CodeMind (2.34.0, 26.6 MB) from the OpenTelemetry
+  project's GitHub releases, checks its size and SHA-256, and keeps it in `~/.codemind/agents`;
+  `codemind trace` then uses it. Or download `opentelemetry-javaagent.jar` yourself and pass
+  `--agent-jar`.
+- **What is kept.** The most recent 50 requests, in memory, gone when the command stops. No
+  headers, bodies or variable values. Values in SQL are masked by the agent (`?`). Exception
+  messages are kept as the application wrote them, except that the values Spring quotes in a
+  rejected request's message (`rejected value [...]`, `For input string: "..."`) are masked.
+- **Failures.** The settings turn on the agent's controller telemetry (an experimental setting
+  of the agent), so a request rejected while it is read (validation, malformed JSON, a path
+  value of the wrong type) shows the exception on the controller call. When a request fails
+  and no exception was recorded (a 404 the code returns, a filter that answers 401), the page
+  says so, with the status and how far the request got, and that the reason is in the
+  application log; it never guesses a cause.
+- **Supported.** Java backends only (the agent's documentation lists Java 8 and later, Spring
+  Web MVC 3.1 and later). Tried with the agent 2.34.0 on Java 17 with Spring Boot 4.2 (Spring
+  PetClinic REST) and Spring Boot 2.7. Python, Node.js and other backends are not supported;
+  the command says so when the graph has no Java code.
+- **Cost.** Measured on Spring PetClinic REST (Java 17, one Mac, three runs or more each): the
+  JVM was ready after 15 to 25 seconds without the agent and 28 to 29 seconds with the agent
+  and CodeMind's settings (28 to 42 seconds with the agent alone), so the agent adds roughly 10
+  to 15 seconds to startup. The median time of one `GET /owners/{id}` stayed between 6 and 10 ms
+  with and without it. A list of 20,000 classes, the most CodeMind writes, started within the
+  same range (those classes did not exist in the sample, so this measured reading the list,
+  not recording 20,000 real classes). Use `--package` to record only some packages.
+- **Limits.** Code generated at build time (MapStruct mappers, for example) is not in the graph:
+  such steps are listed as "not in the graph" and not drawn. Spring Data repositories are
+  recorded by interface. If most recorded classes are not in the graph, the page says the
+  graph is probably stale and asks for `codemind scan`. `.codemind/trace-agent.properties` is
+  written per computer and kept out of git.
+
 ## The MCP tools
 
 Once connected, Claude Code (or any MCP-compatible tool) is offered six tools:
@@ -365,6 +423,10 @@ codemind connect --global       # Global config (all projects)
 codemind watch                  # File watcher only (CLI workflow)
 codemind serve                  # MCP server + file watcher (AI tool integration)
 
+# Live requests of a Java backend (development only)
+codemind trace                  # listen on 127.0.0.1, print how to start the backend, open the page
+codemind trace --get-agent      # download the OpenTelemetry Java agent (pinned, checksum verified)
+
 # Query
 codemind query "email on KPI drop"             # find_for_task
 codemind query "" --connections KpiService     # get_connections
@@ -426,7 +488,7 @@ These two tools are offered only with `CODEMIND_ALL_TOOLS=1`. Then, when `find_c
 - Your source code — never leaves your machine
 - MCP tools run over local stdio — no network
 
-CodeMind makes no network calls of its own — no telemetry, no account, no update check. The optional AI features use your own Anthropic key and run only when you ask: `review`, `brief` and `impact --ai` send a summary of the graph; `scan --ai` sends the source of files the parsers could not connect. A key in your environment does not, by itself, send anything. All other features — including any-language indexing via `index_file` — run entirely offline using your existing AI tool session.
+CodeMind makes no network calls of its own — no telemetry, no account, no update check. `codemind trace` listens on `127.0.0.1` only and keeps what it receives in memory; `codemind trace --get-agent` downloads the OpenTelemetry Java agent only when you run it. The optional AI features use your own Anthropic key and run only when you ask: `review`, `brief` and `impact --ai` send a summary of the graph; `scan --ai` sends the source of files the parsers could not connect. A key in your environment does not, by itself, send anything. All other features — including any-language indexing via `index_file` — run entirely offline using your existing AI tool session.
 
 ## Community & Support
 
