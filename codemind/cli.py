@@ -1334,6 +1334,36 @@ def path_cmd(
     console.print()
 
 
+def _get_agent() -> None:
+    """``codemind trace --get-agent``: download the pinned agent release, verify it, keep it."""
+    from codemind.trace.agent import (
+        AGENT_SIZE,
+        AGENT_URL,
+        AGENT_VERSION,
+        AgentDownloadError,
+        agent_path,
+        download_agent,
+    )
+
+    dest = agent_path()
+    if dest.is_file() and dest.stat().st_size == AGENT_SIZE:
+        console.print(f"  [green]✓[/green] The agent {AGENT_VERSION} is already here: [cyan]{escape(str(dest))}[/cyan]",
+                      soft_wrap=True)
+        return
+    console.print(f"  Downloading the OpenTelemetry Java agent {AGENT_VERSION} "
+                  f"({AGENT_SIZE / 1e6:.1f} MB) from the OpenTelemetry project's releases:")
+    console.print(f"      {AGENT_URL}", soft_wrap=True, highlight=False)
+    console.print(f"  It will be checked against the SHA-256 pinned in CodeMind and kept in "
+                  f"[cyan]{escape(str(dest.parent))}[/cyan].", soft_wrap=True)
+    try:
+        download_agent(dest)
+    except AgentDownloadError as exc:
+        console.print(f"[red]✗[/red] Not downloaded: {escape(str(exc))}. Nothing was kept.")
+        raise typer.Exit(1) from exc
+    console.print(f"  [green]✓[/green] Verified and saved: [cyan]{escape(str(dest))}[/cyan]", soft_wrap=True)
+    console.print("      Run [bold cyan]codemind trace[/bold cyan] in your project; it uses this agent.")
+
+
 @app.command()
 def trace(
     path: Path | None = typer.Option(None, "--path", "-p", help="Project directory"),
@@ -1342,6 +1372,11 @@ def trace(
         None, "--agent-jar", help="Where your opentelemetry-javaagent.jar is, to print a ready command"),
     package: list[str] | None = typer.Option(
         None, "--package", help="Record only classes in this Java package (repeat for more)"),
+    get_agent: bool = typer.Option(
+        False, "--get-agent", help="Download the OpenTelemetry Java agent (pinned release, checksum "
+                                   "verified) into ~/.codemind/agents, then exit"),
+    shell: str | None = typer.Option(
+        None, "--shell", help="Print start commands for: posix, powershell or cmd (default: this computer's)"),
     no_open: bool = typer.Option(False, "--no-open", help="Do not open the page in the browser"),
 ) -> None:
     """Show real requests of a running Java backend on the graph (for development).
@@ -1353,11 +1388,24 @@ def trace(
     response bodies are kept; values in SQL are masked by the agent.
 
     You start your backend yourself, with the agent attached; this command prints how.
+    CodeMind does not download the agent unless you run it with --get-agent.
     """
+    import sys
     import webbrowser
+
+    if get_agent:
+        _get_agent()
+        return
+    if shell is None:
+        shell = "powershell" if sys.platform == "win32" else "posix"
+    if shell not in ("posix", "powershell", "cmd"):
+        console.print("[red]✗[/red] --shell is one of: posix, powershell, cmd.")
+        raise typer.Exit(2)
 
     from codemind.core.constants import TRACE_SETTINGS_FILE
     from codemind.graph.store import GraphStore
+    from codemind.trace.agent import stored_agent
+    from codemind.trace.commands import start_commands
     from codemind.trace.server import HOST, make_server
     from codemind.trace.settings import agent_properties
     from codemind.trace.store import TraceStore
@@ -1368,6 +1416,7 @@ def trace(
     if graph is None:
         console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
         raise typer.Exit(1)
+    has_java = any(n.language == "java" for n in graph.nodes.values())
 
     store = TraceStore(graph)
     try:
@@ -1387,17 +1436,21 @@ def trace(
         **build_view_data(graph, root=project.root, codemind_dir=project.codemind_dir),
         "live": True, "ids": list(graph.nodes), "trace": stats}))
 
-    jar = str(agent_jar.resolve()) if agent_jar else "/path/to/opentelemetry-javaagent.jar"
-    flags = f'-javaagent:"{jar}" -Dotel.javaagent.configuration-file="{settings_file}"'
+    jar_path = agent_jar.resolve() if agent_jar else stored_agent()
+    jar = str(jar_path) if jar_path else "/path/to/opentelemetry-javaagent.jar"
     url = f"http://{HOST}:{port}/"
     console.print("  Records what a Java backend you start with the OpenTelemetry Java agent ran: for development, "
                   "not production.")
+    if not has_java:
+        console.print("  [yellow]○[/yellow] The graph has no Java code. codemind trace works with Java backends "
+                      "(the OpenTelemetry Java agent) only: requests can be listed, but not matched to "
+                      "components. Python, Node.js and other backends are not supported.")
     console.print(f"  [green]✓[/green] Agent settings written: [cyan]{escape(str(settings_file))}[/cyan] "
                   "(ignored by git)", soft_wrap=True)
     if stats["classes"]:
         console.print(f"      {stats['methods']} methods of {stats['classes']} controllers, services and "
                       "repositories will be recorded, with HTTP requests and SQL.")
-    else:
+    elif has_java:
         console.print("      [yellow]○[/yellow] No Java controllers, services or repositories were chosen: "
                       "only HTTP requests, controller calls and SQL will be recorded.")
     if stats["left_out"]:
@@ -1407,12 +1460,16 @@ def trace(
     if stats["outside_packages"]:
         console.print(f"      {stats['outside_packages']} classes outside {', '.join(stats['packages'])} are not recorded.")
     console.print()
-    console.print("  Start your backend with the agent, either way:")
-    console.print(f"      java {escape(flags)} -jar your-app.jar", soft_wrap=True, highlight=False)
-    console.print(f"      JAVA_TOOL_OPTIONS='{escape(flags)}' ./mvnw spring-boot:run", soft_wrap=True, highlight=False)
-    if not agent_jar:
+    console.print("  Start your backend with the agent:")
+    for label, command in start_commands(jar, str(settings_file), shell, project.root):
+        console.print(f"    [dim]{escape(label)}:[/dim]")
+        console.print(f"      {escape(command)}", soft_wrap=True, highlight=False)
+    if agent_jar and not jar_path.is_file():
+        console.print(f"      [yellow]○[/yellow] {escape(str(jar_path))} does not exist.", soft_wrap=True)
+    if not jar_path:
         console.print("      [dim]The agent is one file, opentelemetry-javaagent.jar, from the OpenTelemetry "
-                      "project's releases. CodeMind does not download it.[/dim]")
+                      "project's releases. CodeMind does not download it on its own; "
+                      "[bold]codemind trace --get-agent[/bold] downloads it on request.[/dim]")
     console.print()
     console.print(f"  [green]✓[/green] Listening on [cyan]{url}[/cyan] (this computer only). Open it and choose Live.")
     console.print("      [dim]Ctrl+C to stop. Recorded requests are kept in memory only.[/dim]")
