@@ -2,7 +2,7 @@
 
 All notable changes to CodeMind are documented here.
 
-## Unreleased
+## 0.8.0 — 2026-12-08
 
 ### Added
 - **Two module suggestions in `codemind refactor`** (Java). A repository used from another
