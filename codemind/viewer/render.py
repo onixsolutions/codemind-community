@@ -158,7 +158,7 @@ def build_view_data(graph: CodeGraph, root: Path | None = None,
             node = graph.resolve(e.source)
             s = index.get(node.id) if node else None
         if t is None:
-            node = graph.resolve(e.target)
+            node = graph.resolve_ref(e.target, e.source)
             t = index.get(node.id) if node else None
         if s is None or t is None or s == t:
             continue

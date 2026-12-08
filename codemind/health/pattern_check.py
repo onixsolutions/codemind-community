@@ -71,7 +71,7 @@ class LayerViolationCheck:
             for edge in graph.edges_from(node.id):
                 if edge.kind != EDGE_INJECTS:
                     continue
-                target = graph.resolve(edge.target)
+                target = graph.resolve_ref(edge.target, node.id)
                 if target is not None and target.type == NODE_REPOSITORY:
                     violations.append(HealthViolation(
                         rule="layer_violation",

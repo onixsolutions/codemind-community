@@ -49,20 +49,21 @@ def _links(graph: CodeGraph, kinds: tuple[str, ...]) -> tuple[dict, dict]:
     """Links between known components: (outgoing, incoming), each id -> [(other id, edge)]."""
     out: dict[str, list[tuple[str, GraphEdge]]] = {}
     inc: dict[str, list[tuple[str, GraphEdge]]] = {}
-    resolved: dict[str, str | None] = {}
+    resolved: dict[tuple[str, str], str | None] = {}
 
-    def known(ref: str) -> str | None:
+    def known(ref: str, seen_from: str) -> str | None:
         if ref in graph.nodes:
             return ref
-        if ref not in resolved:
-            node = graph.resolve(ref)
-            resolved[ref] = node.id if node else None
-        return resolved[ref]
+        if (ref, seen_from) not in resolved:
+            node = graph.resolve_ref(ref, seen_from)
+            resolved[(ref, seen_from)] = node.id if node else None
+        return resolved[(ref, seen_from)]
 
     for e in graph.edges:
         if e.kind not in kinds:
             continue
-        s, t = known(e.source), known(e.target)
+        s = e.source if e.source in graph.nodes else None
+        t = known(e.target, e.source) if s else None
         if s is None or t is None or s == t:
             continue
         out.setdefault(s, []).append((t, e))

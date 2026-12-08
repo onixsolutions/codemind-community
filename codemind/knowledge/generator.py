@@ -322,7 +322,7 @@ def _generate_module_md(domain: str, nodes: list[GraphNode], graph: CodeGraph) -
 
     for node in nodes:
         for edge in graph.edges_from(node.id):
-            target_node = graph.resolve(edge.target)
+            target_node = graph.resolve_ref(edge.target, node.id)
             if target_node and target_node.id not in domain_node_ids:
                 target_domain = node_to_domain.get(target_node.id, "core")
                 cross_domains[target_domain] = cross_domains.get(target_domain, 0) + 1

@@ -109,7 +109,7 @@ def get_connections(graph: CodeGraph, name: str) -> ConnectionResult | None:
 
     # Outgoing edges (what this component does)
     for edge in graph.edges_from(node.id):
-        target = graph.resolve(edge.target)
+        target = graph.resolve_ref(edge.target, node.id)
         if not target:
             continue
         if edge.kind == EDGE_INJECTS:

@@ -272,3 +272,41 @@ class TestAmbiguousNames:
 
     def test_unknown_name_is_none(self) -> None:
         assert CodeGraph.empty("p").best_match("Nope", "x") is None
+
+
+# ── names never cross language families ──────────────────────────────────────
+
+
+def _two_sided() -> CodeGraph:
+    from codemind.core.graph import CodeGraph, GraphEdge, GraphNode
+
+    g = CodeGraph.empty("p")
+    g.add_node(GraphNode(id="app.sync.SyncService", name="SyncService", type="service", language="java",
+                         package="app.sync", file="src/app/sync/SyncService.java"))
+    g.add_node(GraphNode(id="web/models/DataSource", name="DataSource", type="interface", language="typescript",
+                         package="web/models", file="web/models/data-source.ts"))
+    # `DataSource` in the Java class is javax.sql.DataSource, which is not in the project.
+    g.add_edge(GraphEdge("app.sync.SyncService", "DataSource", "injects"))
+    return g
+
+
+def test_a_java_name_is_not_linked_to_a_typescript_class() -> None:
+    g = _two_sided()
+    assert g.best_match("DataSource", "app.sync.SyncService") is None
+    assert g.link_unresolved_targets() == 0
+    assert g.resolve_ref("DataSource", "app.sync.SyncService") is None
+    assert g.edges_to("web/models/DataSource") == []
+    assert g.internal_targets("app.sync.SyncService") == []
+
+
+def test_a_name_still_links_within_its_own_language_family() -> None:
+    from codemind.core.graph import GraphEdge, GraphNode, same_family
+
+    g = _two_sided()
+    g.add_node(GraphNode(id="web/pages/SourceList", name="SourceList", type="component", language="typescript",
+                         package="web/pages", file="web/pages/source-list.tsx"))
+    g.add_edge(GraphEdge("web/pages/SourceList", "DataSource", "imports"))
+    assert g.best_match("DataSource", "web/pages/SourceList") == "web/models/DataSource"
+    assert g.link_unresolved_targets() == 1
+    assert same_family("typescript", "javascript") and same_family("java", "kotlin")
+    assert not same_family("java", "typescript") and same_family("", "java")
