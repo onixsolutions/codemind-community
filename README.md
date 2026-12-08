@@ -204,8 +204,10 @@ component's panel lists the recorded requests that ran through it.
   `--agent-jar`.
 - **What is kept.** The most recent 50 requests, in memory, gone when the command stops. No
   headers, bodies or variable values. Values in SQL are masked by the agent (`?`). Exception
-  messages are kept as the application wrote them, except that the values Spring quotes in a
-  rejected request's message (`rejected value [...]`, `For input string: "..."`) are masked.
+  messages are kept as written, except that CodeMind masks the request values Spring and Jackson
+  quote in these forms: `rejected value [..]`, `For input string: ".."`, `from String ".."`,
+  `Text '..' could not be parsed` and `Unrecognized token '..'`. Other messages (your
+  application's own, other libraries') may still quote a value from the request.
 - **Failures.** The settings turn on the agent's controller telemetry (an experimental setting
   of the agent), so a request rejected while it is read (validation, malformed JSON, a path
   value of the wrong type) shows the exception on the controller call. When a request fails
@@ -220,9 +222,12 @@ component's panel lists the recorded requests that ran through it.
   JVM was ready after 15 to 25 seconds without the agent and 28 to 29 seconds with the agent
   and CodeMind's settings (28 to 42 seconds with the agent alone), so the agent adds roughly 10
   to 15 seconds to startup. The median time of one `GET /owners/{id}` stayed between 6 and 10 ms
-  with and without it. A list of 20,000 classes, the most CodeMind writes, started within the
-  same range (those classes did not exist in the sample, so this measured reading the list,
-  not recording 20,000 real classes). Use `--package` to record only some packages.
+  with and without it. Longer method lists cost more: in three interleaved runs each, the JVM
+  was ready after 24.5 to 26.8 s with PetClinic's own list (30 classes), 26.0 to 28.8 s with
+  2,409 classes (13,089 methods) and 33.4 to 35.5 s with 20,000 classes (200,000 methods), the
+  most CodeMind writes. Those classes did not exist in the sample, so this measured the agent
+  reading and matching the list, not recording that many real classes. Use `--package` to
+  record only some packages.
 - **Limits.** Code generated at build time (MapStruct mappers, for example) is not in the graph:
   such steps are listed as "not in the graph" and not drawn. Spring Data repositories are
   recorded by interface. If most recorded classes are not in the graph, the page says the

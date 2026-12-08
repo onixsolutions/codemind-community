@@ -206,7 +206,10 @@ The OpenTelemetry Java agent records; CodeMind writes its settings to
 `.codemind/trace-agent.properties` (per computer, added to `.codemind/.gitignore`), listens on
 `127.0.0.1` for what the agent sends, and serves the graph page with a **Live** list at
 `http://127.0.0.1:<port>/`. Requests are kept in memory (the most recent 50) and are gone when
-the command stops. Stop it with Ctrl+C.
+the command stops. Stop it with Ctrl+C. Exception messages are kept as written, except that
+the request values Spring and Jackson quote in these forms are masked: `rejected value [..]`,
+`For input string: ".."`, `from String ".."`, `Text '..' could not be parsed`,
+`Unrecognized token '..'`. Other messages may still quote a value from the request.
 
 ```bash
 codemind trace --get-agent                              # once: download and verify the agent
@@ -255,7 +258,10 @@ the graph has no Java code the command says that only Java backends are supporte
 
 **Cost.** Measured on Spring PetClinic REST (Java 17, one Mac): ready after 15 to 25 seconds
 without the agent, 28 to 29 seconds with it and CodeMind's settings, so roughly 10 to 15 seconds
-more; the median time of one simple request stayed between 6 and 10 ms either way.
+more; the median time of one simple request stayed between 6 and 10 ms either way. A list of
+2,409 classes added about 1.5 seconds and one of 20,000 classes about 9 seconds over
+PetClinic's own 30 (classes that did not exist in the sample: the cost of reading and matching
+the list).
 
 ## `issues`
 

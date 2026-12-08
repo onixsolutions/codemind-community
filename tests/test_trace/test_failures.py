@@ -109,6 +109,13 @@ def test_values_spring_quotes_in_messages_are_masked_and_the_rest_is_kept() -> N
     assert mask_values("For input string: \"abc\"") == "For input string: (masked)"
     assert mask_values("rejected value [a; b]; codes [x]") == "rejected value [masked]; codes [x]"
     assert mask_values("rejected value [null]]") == "rejected value [masked]]"
+    # a value holding "]]" is masked whole when Spring's "; codes [" follows (seen on PetClinic)
+    assert mask_values("field 'a': rejected value [x]] tail]; codes [P.a]") == "field 'a': rejected value [masked]; codes [P.a]"
+    # Jackson, as seen on PetClinic with a date that is not one
+    jackson = ('JSON parse error: Cannot deserialize value of type `java.time.LocalDate` from String "no-date": '
+               "Failed to deserialize (java.time.format.DateTimeParseException) Text 'no-date' could not be parsed at index 0")
+    assert "no-date" not in mask_values(jackson) and "from String (masked)" in mask_values(jackson)
+    assert mask_values("Unrecognized token 'secret': was expecting") == "Unrecognized token (masked): was expecting"
     assert mask_values("no stock for order 7") == "no stock for order 7"     # the application's own text stays
 
 

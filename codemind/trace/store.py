@@ -32,16 +32,26 @@ _FRAMEWORK = ("org.springframework.web.", "org.springframework.boot.", "org.spri
               "org.springdoc.", "springfox.", "io.swagger.", "java.", "javax.", "jakarta.", "org.apache.",
               "org.hibernate.", "io.micrometer.", "com.sun.", "sun.", "kotlin.")
 
-# Spring's messages for a rejected request quote what the client sent. The values are masked,
-# as the agent masks values in SQL; the rest of the message (field, rule) is kept.
-_REJECTED = re.compile(r"rejected value \[.*?\](?=; codes \[|\]|$)", re.S)
-_INPUT = re.compile(r'(For input string: )"[^"]*"')
+# Spring's and Jackson's messages for a rejected request quote what the client sent. These
+# quotes are masked, as the agent masks values in SQL; the rest of the message (field, rule,
+# type) is kept. Other messages can still quote a value; the page says so.
+MASKED_PATTERNS = (
+    # Bean validation: "rejected value [...]; codes [" (up to the codes, so "]]" in a value is masked too)
+    (re.compile(r"rejected value \[.*?\](?=; codes \[)", re.S), "rejected value [masked]"),
+    (re.compile(r"rejected value \[[^\]]*\]"), "rejected value [masked]"),
+    # Type conversion of a path or query value: 'For input string: "abc"'
+    (re.compile(r'For input string: "[^"]*"'), "For input string: (masked)"),
+    # Jackson: 'from String "abc"', "Text 'abc' could not be parsed", "Unrecognized token 'abc'"
+    (re.compile(r'from String "(?:[^"\\]|\\.)*"'), "from String (masked)"),
+    (re.compile(r"Text '[^']*' could not be parsed"), "Text (masked) could not be parsed"),
+    (re.compile(r"Unrecognized token '[^']*'"), "Unrecognized token (masked)"),
+)
 
 
 def mask_values(message: str) -> str:
-    """An exception message with the request values Spring quotes in it masked."""
-    message = _REJECTED.sub("rejected value [masked]", message)
-    message = _INPUT.sub(r"\1(masked)", message)
+    """An exception message with the request values Spring and Jackson quote in it masked."""
+    for pattern, replacement in MASKED_PATTERNS:
+        message = pattern.sub(replacement, message)
     return message
 
 

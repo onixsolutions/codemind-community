@@ -915,8 +915,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const KEPT_NOTE = st => `Recorded while the backend ran, by the OpenTelemetry Java agent; not read from the code. ` +
     `Kept in memory only${st ? ` (the most recent ${st.max_requests})` : ""}, gone when <code>codemind trace</code> stops.` +
     `<details><summary>What is and is not kept</summary>What ran, in what order, how long it took, which SQL ran and where it threw. ` +
-    `No headers, request bodies, response bodies or variable values are kept; values in SQL are masked by the agent, and the values Spring quotes in a rejected request's message are masked by CodeMind. ` +
-    `Other exception messages are kept as the application wrote them and may quote a value. For development, not production.</details>`;
+    `No headers, request bodies, response bodies or variable values are kept; values in SQL are masked by the agent. ` +
+    `Exception messages are kept as written, except that CodeMind masks the request values Spring and Jackson quote in these forms: <code>rejected value [..]</code>, <code>For input string: ".."</code>, <code>from String ".."</code>, <code>Text '..' could not be parsed</code>, <code>Unrecognized token '..'</code>. ` +
+    `Other messages, the application's own and other libraries', may quote a value from the request. For development, not production.</details>`;
   // What the agent was told to record, when the list was cut or limited to packages.
   function settingsNote() {
     const tr = DATA.trace || {}, notes = [];
@@ -992,7 +993,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const frame = f => { const i = idIndex.get(f.node); return `<li class="go" data-node="${i}"><span class="nm">${breakable(N[i].name + "." + f.method)}</span><span class="k">${fileLink(f.file, f.line, f.file.split("/").pop() + (f.line ? ":" + f.line : ""))}</span></li>`; };
     const MSG = 240, msg = e.message || "";
     const text = msg.length > MSG
-      ? `${esc(msg.slice(0, MSG))}…<details><summary>The whole message (${msg.length} characters)</summary>${esc(msg)}</details>` : esc(msg);
+      ? `${esc(msg.slice(0, MSG))}…<details><summary>The message as kept (${msg.length} characters${msg.length >= 2000 ? ", cut at 2,000" : ""})</summary>${esc(msg)}</details>` : esc(msg);
     return `<div class="warnbox bad"><b title="${esc(e.type || "")}">${breakable((e.type || "Exception").split(".").pop())}</b>${msg ? ": " + text : ""}` +
       (e.type && e.type.includes(".") ? `<div class="meta">${breakable(e.type)}</div>` : "") +
       `<div class="meta">${on}</div>` +

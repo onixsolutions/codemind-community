@@ -25,8 +25,10 @@ from codemind.core.graph import CodeGraph
 TRACED_ROLES = ("ctl", "svc", "repo")        # in this order when the list must be cut
 ROLE_NAMES = {"ctl": "controllers", "svc": "services", "repo": "repositories"}
 # The list is cut at this many classes: the largest list that was measured. With agent 2.34.0
-# a list of 20,000 classes (200,000 methods, a 1.2 MB settings file) started the sample backend
-# with no startup cost beyond the run-to-run noise and no warning. --package chooses what to
+# on Spring PetClinic REST (three interleaved runs each) the JVM was ready after 24.5-26.8 s
+# with its own 30 classes, 26.0-28.8 s with 2,409 classes and 33.4-35.5 s with 20,000 classes
+# (200,000 methods, a 1.2 MB settings file), with no warning. Those classes did not exist in the
+# sample, so this is the cost of reading and matching the list. --package chooses what to
 # record when a project has more.
 MAX_CLASSES = 20_000
 _JAVA_NAME = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
