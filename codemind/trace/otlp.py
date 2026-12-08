@@ -1,7 +1,7 @@
 """Read an OTLP trace export (binary protobuf) without a protobuf library.
 
 The OpenTelemetry Java agent sends ``ExportTraceServiceRequest`` messages over HTTP. Only the
-fields the prototype shows are read; every other field is skipped by its wire type, so a newer
+fields the page shows are read; every other field is skipped by its wire type, so a newer
 agent that adds fields still decodes. Field numbers are from opentelemetry-proto
 (``trace/v1/trace.proto``, ``common/v1/common.proto``, ``resource/v1/resource.proto``).
 """
@@ -148,7 +148,14 @@ def decode_traces(body: bytes) -> list[dict]:
 
     Raises :class:`OtlpError` when the bytes are not such a message.
     """
+    return decode_traces_limited(body, None)[0]
+
+
+def decode_traces_limited(body: bytes, max_spans: int | None) -> tuple[list[dict], int]:
+    """Like :func:`decode_traces`, but at most *max_spans* spans are decoded; the rest are only
+    counted. Returns ``(spans, spans not decoded)``."""
     spans: list[dict] = []
+    skipped = 0
     try:
         for number, wire, resource_spans in fields(body):
             if number != 1 or wire != 2:
@@ -170,9 +177,12 @@ def decode_traces(body: bytes) -> list[dict]:
                     elif n == 2 and w == 2:
                         raw_spans.append(value)
                 for raw in raw_spans:
+                    if max_spans is not None and len(spans) >= max_spans:
+                        skipped += 1
+                        continue
                     span = _span(raw)
                     span["service"], span["scope"] = service, scope
                     spans.append(span)
     except (struct.error, IndexError) as exc:
         raise OtlpError(str(exc)) from exc
-    return spans
+    return spans, skipped

@@ -1340,19 +1340,23 @@ def trace(
     port: int = typer.Option(4318, "--port", help="Port to listen on (127.0.0.1 only)"),
     agent_jar: Path | None = typer.Option(
         None, "--agent-jar", help="Where your opentelemetry-javaagent.jar is, to print a ready command"),
+    package: list[str] | None = typer.Option(
+        None, "--package", help="Record only classes in this Java package (repeat for more)"),
     no_open: bool = typer.Option(False, "--no-open", help="Do not open the page in the browser"),
 ) -> None:
-    """PROTOTYPE: show real requests of a running Java backend on the graph.
+    """Show real requests of a running Java backend on the graph (for development).
 
     Listens on this computer only, receives traces from the OpenTelemetry Java agent, and
-    serves the graph page with a Live list of recent requests. Requests are kept in memory
-    (the most recent 50) and are gone when you stop this command. No headers, request bodies
-    or response bodies are kept; values in SQL are masked by the agent.
+    serves the graph page with a Live list of recent requests: what ran, in what order, how
+    long it took, which SQL ran and where it threw. Requests are kept in memory (the most
+    recent 50) and are gone when you stop this command. No headers, request bodies or
+    response bodies are kept; values in SQL are masked by the agent.
 
     You start your backend yourself, with the agent attached; this command prints how.
     """
     import webbrowser
 
+    from codemind.core.constants import TRACE_SETTINGS_FILE
     from codemind.graph.store import GraphStore
     from codemind.trace.server import HOST, make_server
     from codemind.trace.settings import agent_properties
@@ -1365,33 +1369,43 @@ def trace(
         console.print("[red]✗[/red] No graph.json found. Run [bold cyan]codemind scan[/bold cyan] first.")
         raise typer.Exit(1)
 
-    page = render_html({**build_view_data(graph, root=project.root, codemind_dir=project.codemind_dir),
-                        "live": True, "ids": list(graph.nodes)})
+    store = TraceStore(graph)
     try:
-        server = make_server(TraceStore(graph), page, port)
+        server = make_server(store, "", port)
     except OSError as exc:
         console.print(f"[red]✗[/red] Cannot listen on {HOST}:{port} ({escape(str(exc))}). Try another [bold]--port[/bold].")
         raise typer.Exit(1) from exc
     port = server.server_address[1]
 
-    text, stats = agent_properties(graph, port)
-    settings_file = project.codemind_dir / "trace-agent.properties"
+    text, stats = agent_properties(graph, port, packages=package)
+    settings_file = project.codemind_dir / TRACE_SETTINGS_FILE
     tmp = settings_file.with_name(f".{settings_file.name}.tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(settings_file)
+    project.ensure_ignored(TRACE_SETTINGS_FILE, "Written per computer by codemind trace (it holds a port)")
+    server.set_page(render_html({
+        **build_view_data(graph, root=project.root, codemind_dir=project.codemind_dir),
+        "live": True, "ids": list(graph.nodes), "trace": stats}))
 
     jar = str(agent_jar.resolve()) if agent_jar else "/path/to/opentelemetry-javaagent.jar"
     flags = f'-javaagent:"{jar}" -Dotel.javaagent.configuration-file="{settings_file}"'
     url = f"http://{HOST}:{port}/"
-    console.print("  [yellow]Prototype.[/yellow] Records requests of a Java backend you start with the "
-                  "OpenTelemetry Java agent.")
-    console.print(f"  [green]✓[/green] Agent settings written: [cyan]{escape(str(settings_file))}[/cyan]", soft_wrap=True)
+    console.print("  Records what a Java backend you start with the OpenTelemetry Java agent ran: for development, "
+                  "not production.")
+    console.print(f"  [green]✓[/green] Agent settings written: [cyan]{escape(str(settings_file))}[/cyan] "
+                  "(ignored by git)", soft_wrap=True)
     if stats["classes"]:
         console.print(f"      {stats['methods']} methods of {stats['classes']} controllers, services and "
                       "repositories will be recorded, with HTTP requests and SQL.")
     else:
-        console.print("      [yellow]○[/yellow] The graph has no Java controllers, services or repositories: "
-                      "only HTTP requests and SQL will be recorded.")
+        console.print("      [yellow]○[/yellow] No Java controllers, services or repositories were chosen: "
+                      "only HTTP requests, controller calls and SQL will be recorded.")
+    if stats["left_out"]:
+        left = ", ".join(f"{n} {r}" for r, n in stats["left_out"].items())
+        console.print(f"      [yellow]○[/yellow] Left out to keep the list at {stats['max_classes']} classes: {left}. "
+                      "Choose packages with [bold]--package[/bold] to record those.")
+    if stats["outside_packages"]:
+        console.print(f"      {stats['outside_packages']} classes outside {', '.join(stats['packages'])} are not recorded.")
     console.print()
     console.print("  Start your backend with the agent, either way:")
     console.print(f"      java {escape(flags)} -jar your-app.jar", soft_wrap=True, highlight=False)

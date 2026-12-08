@@ -13,6 +13,7 @@ from codemind.core.constants import (
     MODULES_DIR,
     TASKS_DIR,
     TEMPLATES_DIR,
+    TRACE_SETTINGS_FILE,
 )
 
 
@@ -97,10 +98,29 @@ class CodemindProject:
                 "index.json\n"
                 "vectors.json\n"
                 "\n"
+                "# Written per computer by codemind trace (it holds a port)\n"
+                f"{TRACE_SETTINGS_FILE}\n"
+                "\n"
                 "# Keep everything else in git\n"
                 "# Knowledge files, templates, tasks — all version controlled\n"
             )
             gitignore_path.write_text(gitignore_content, encoding="utf-8")
+
+    def ensure_ignored(self, name: str, reason: str) -> bool:
+        """Make sure ``.codemind/.gitignore`` lists *name*, adding it (with a *reason* comment) to
+        an existing file or creating the file. Returns True when the file was changed."""
+        gitignore_path = self.codemind_dir / ".gitignore"
+        text = gitignore_path.read_text(encoding="utf-8") if gitignore_path.exists() else ""
+        if name in (line.strip() for line in text.splitlines()):
+            return False
+        if text and not text.endswith("\n"):
+            text += "\n"
+        text += f"{chr(10) if text else ''}# {reason}\n{name}\n"
+        self.codemind_dir.mkdir(exist_ok=True)
+        tmp = gitignore_path.with_name(".gitignore.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(gitignore_path)
+        return True
 
     def _generate_file_header(self, title: str, project_name: str) -> str:
         """Generate initial content for a knowledge file."""

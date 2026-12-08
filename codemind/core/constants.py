@@ -3,6 +3,8 @@
 
 # Directory names
 CODEMIND_DIR = ".codemind"
+# Agent settings written by `codemind trace`, per computer (they hold a port): never committed.
+TRACE_SETTINGS_FILE = "trace-agent.properties"
 MODULES_DIR = "modules"
 TEMPLATES_DIR = "templates"
 TASKS_DIR = "tasks"
