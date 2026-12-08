@@ -134,18 +134,22 @@ LOG: list[str] = []
 def check_trace(exe: str, project: Path, env: dict[str, str]) -> None:
     """`codemind trace`: its help, then the listener itself (which imports the trace module,
     so a build that left the module out fails here), on a free port, stopped afterwards."""
-    out = subprocess.run([exe, "trace", "--help"], capture_output=True, encoding="utf-8", env=env)
-    assert out.returncode == 0 and "--get-agent" in out.stdout, f"FAIL: trace --help\n{out.stdout}\n{out.stderr}"
+    out = subprocess.run([exe, "trace", "--help"], capture_output=True, encoding="utf-8",
+                         env=dict(env, NO_COLOR="1", TERM="dumb", COLUMNS="200"))
+    # Help is styled where the terminal allows it, and the styling splits option names.
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", out.stdout)
+    assert out.returncode == 0 and "get-agent" in plain, f"FAIL: trace --help\n{out.stdout}\n{out.stderr}"
     proc = subprocess.Popen(
         [exe, "trace", "--path", str(project), "--port", "0", "--no-open"],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(env, COLUMNS="200"), encoding="utf-8",
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(env, COLUMNS="200", NO_COLOR="1", TERM="dumb"),
+        encoding="utf-8",
     )
     lines: list[str] = []
     threading.Thread(target=lambda: lines.extend(proc.stdout), daemon=True).start()
     try:
         deadline, url = time.time() + 60, None
         while time.time() < deadline and url is None and proc.poll() is None:
-            found = re.search(r"Listening on (http://127\.0\.0\.1:\d+/)", "".join(lines))
+            found = re.search(r"Listening on (http://127\.0\.0\.1:\d+/)", re.sub(r"\x1b\[[0-9;]*m", "", "".join(lines)))
             url = found.group(1) if found else None
             time.sleep(0.2)
         assert url, "FAIL: trace did not start listening\n" + "".join(lines)
