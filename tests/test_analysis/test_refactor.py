@@ -126,6 +126,126 @@ def test_old_graph_is_flagged() -> None:
 
     g = CodeGraph.empty("p")
     _n(g, "A", "service")
+    _n(g, "B", "service")
+    assert not use_data_missing(g)   # no class holds a dependency: nothing could be missing
+    _inject(g, "A", "B")
     assert use_data_missing(g)
     g.nodes["x.A"].metadata["dependency_use"] = {"methods": {}, "calls": {}}
     assert not use_data_missing(g)
+
+
+# ── modules ──────────────────────────────────────────────────────────────────
+
+
+def _m(g: CodeGraph, package: str, name: str, type_: str, annotation: str = "Service", use=None) -> str:
+    node_id = f"{package}.{name}"
+    g.add_node(GraphNode(id=node_id, name=name, type=type_, language="java", package=package,
+                         file=f"src/{package.replace('.', '/')}/{name}.java", annotations=[annotation], line=5,
+                         metadata={"dependency_use": use or {"methods": {}, "calls": {}, "unused": []}}))
+    return node_id
+
+
+def _shop() -> CodeGraph:
+    """Two feature modules, orders and billing, each with a service and a repository."""
+    g = CodeGraph.empty("shop")
+    _m(g, "shop.orders.repository", "OrderRepository", "repository", "Repository")
+    _m(g, "shop.orders.service", "OrderService", "service",
+       use={"methods": {}, "calls": {"OrderRepository": {"methods": ["save", "findById", "delete"], "line": 20, "sites": 3}}})
+    _m(g, "shop.billing.repository", "InvoiceRepository", "repository", "Repository")
+    _m(g, "shop.billing.service", "InvoiceService", "service")
+    g.add_edge(GraphEdge("shop.orders.service.OrderService", "shop.orders.repository.OrderRepository", "injects"))
+    g.add_edge(GraphEdge("shop.billing.service.InvoiceService", "shop.billing.repository.InvoiceRepository", "injects"))
+    return g
+
+
+def test_module_is_the_package_above_the_layer_folder() -> None:
+    from codemind.analysis.refactor import module_of
+
+    g = _shop()
+    assert module_of(g.nodes["shop.orders.service.OrderService"]) == "shop.orders"
+    assert module_of(g.nodes["shop.orders.repository.OrderRepository"]) == "shop.orders"
+
+
+def test_repository_used_from_another_module_points_at_its_own_service() -> None:
+    g = _shop()
+    g.nodes["shop.billing.service.InvoiceService"].metadata["dependency_use"] = {
+        "methods": {}, "unused": [], "calls": {"OrderRepository": {"methods": ["save"], "line": 31, "sites": 1}}}
+    g.add_edge(GraphEdge("shop.billing.service.InvoiceService", "shop.orders.repository.OrderRepository", "injects"))
+    found = [r for r in find_refactorings(g) if r.kind == "foreign_repository"]
+    assert len(found) == 1
+    r = found[0]
+    assert r.title == "OrderRepository is used from outside its module by InvoiceService"
+    assert "Ask OrderService instead" in r.steps[0] and "`save()`" in r.steps[0]
+    assert r.evidence[0]["line"] == 31 and r.key == "foreign_repository:shop.orders.repository.OrderRepository"
+
+
+def test_reading_another_modules_repository_is_the_mild_form() -> None:
+    g = _shop()
+    g.nodes["shop.billing.service.InvoiceService"].metadata["dependency_use"] = {
+        "methods": {}, "unused": [], "calls": {"OrderRepository": {"methods": ["findById", "existsById"], "line": 31, "sites": 2}}}
+    g.add_edge(GraphEdge("shop.billing.service.InvoiceService", "shop.orders.repository.OrderRepository", "injects"))
+    r = next(r for r in find_refactorings(g) if r.kind == "foreign_repository")
+    assert "is read from outside its module" in r.title and r.effort == "small" and "not urgent" in r.why
+
+
+def test_foreign_repository_needs_an_owning_service_and_skips_unused_and_nested() -> None:
+    g = _shop()
+    # No service in the repository's own module uses it: nothing to point at, so nothing is said.
+    _m(g, "shop.stock.repository", "StockRepository", "repository", "Repository")
+    g.add_edge(GraphEdge("shop.billing.service.InvoiceService", "shop.stock.repository.StockRepository", "injects"))
+    # A sub-package of the repository's module is the same family.
+    _m(g, "shop.orders.export.service", "OrderExportService", "service")
+    g.add_edge(GraphEdge("shop.orders.export.service.OrderExportService", "shop.orders.repository.OrderRepository", "injects"))
+    # Injected but never used is the unused-dependency suggestion, not this one.
+    _m(g, "shop.mail.service", "MailService", "service",
+       use={"methods": {}, "calls": {}, "unused": ["OrderRepository"]})
+    g.add_edge(GraphEdge("shop.mail.service.MailService", "shop.orders.repository.OrderRepository", "injects"))
+    assert not [r for r in find_refactorings(g) if r.kind == "foreign_repository"]
+
+
+def test_modules_that_depend_on_each_other_name_the_lighter_direction() -> None:
+    g = _shop()
+    _m(g, "shop.billing.service", "TaxService", "service")
+    g.nodes["shop.orders.service.OrderService"].metadata["dependency_use"]["calls"].update(
+        {"InvoiceService": {"methods": ["create", "cancel", "refund"], "line": 40, "sites": 5},
+         "TaxService": {"methods": ["rate"], "line": 44, "sites": 2}})
+    g.nodes["shop.billing.service.InvoiceService"].metadata["dependency_use"] = {
+        "methods": {}, "unused": [], "calls": {"OrderService": {"methods": ["markPaid"], "line": 12, "sites": 1}}}
+    g.add_edge(GraphEdge("shop.orders.service.OrderService", "shop.billing.service.InvoiceService", "injects"))
+    g.add_edge(GraphEdge("shop.orders.service.OrderService", "shop.billing.service.TaxService", "injects"))
+    g.add_edge(GraphEdge("shop.billing.service.InvoiceService", "shop.orders.service.OrderService", "injects"))
+    found = [r for r in find_refactorings(g) if r.kind == "module_cycle"]
+    assert len(found) == 1
+    r = found[0]
+    assert r.title == "Modules billing and orders depend on each other"
+    assert "billing → orders: 1 link(s), against 2 the other way" in r.steps[0]
+    assert "InvoiceService uses OrderService: calls `markPaid()`" in r.steps[1]
+    assert r.key == "module_cycle:shop.billing+shop.orders"
+    # The class cycle between the two services is reported too, first.
+    assert [x.kind for x in find_refactorings(g)][0] == "break_cycle"
+
+
+def test_one_direction_between_modules_is_fine_and_layer_first_projects_are_silent() -> None:
+    from codemind.analysis.refactor import not_checked
+
+    g = _shop()
+    g.add_edge(GraphEdge("shop.orders.service.OrderService", "shop.billing.service.InvoiceService", "injects"))
+    assert not [r for r in find_refactorings(g) if r.kind in ("module_cycle", "foreign_repository")]
+    flat = CodeGraph.empty("flat")
+    _m(flat, "shop.service", "OrderService", "service")
+    _m(flat, "shop.repository", "OrderRepository", "repository", "Repository")
+    flat.add_edge(GraphEdge("shop.service.OrderService", "shop.repository.OrderRepository", "injects"))
+    assert not find_refactorings(flat)
+    assert any("one module" in n for n in not_checked(flat))
+
+
+def test_python_classes_are_reported_as_not_checked() -> None:
+    from codemind.analysis.refactor import not_checked
+
+    g = CodeGraph.empty("p")
+    for name in ("OrderService", "OrderRepository"):
+        g.add_node(GraphNode(id=f"app.{name}", name=name, type="service", language="python", package="app",
+                             file=f"app/{name}.py"))
+    g.add_edge(GraphEdge("app.OrderService", "app.OrderRepository", "injects"))
+    notes = not_checked(g)
+    assert any("1 python class(es)" in n and "Java and TypeScript only" in n for n in notes)

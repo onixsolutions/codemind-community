@@ -26,11 +26,14 @@ _SHARED_SHARE = 0.6
 _CROSS_CUTTING = re.compile(r"Log(ger|ging)?\b|Log(ger|ging)?Service|SnackBar|Toast|Translat|I18n|Clock|Notifier|"
                             r"MessageSource|ObjectMapper", re.IGNORECASE)
 
-ORDER = {"break_cycle": 0, "unused_dependency": 1, "wrong_layer": 2, "http_in_component": 3, "split_class": 4}
+ORDER = {"break_cycle": 0, "unused_dependency": 1, "wrong_layer": 2, "foreign_repository": 3,
+         "module_cycle": 4, "http_in_component": 5, "split_class": 6}
 KINDS = {
     "break_cycle": "Break a dependency cycle",
     "unused_dependency": "Remove a dependency that is never used",
     "wrong_layer": "Use the layers in one direction",
+    "foreign_repository": "Keep a repository inside its module",
+    "module_cycle": "Make two modules depend one way",
     "http_in_component": "Move HTTP calls out of a UI component",
     "split_class": "Split a class that does several jobs",
 }
@@ -239,6 +242,189 @@ def _owning_service(repo: GraphNode, holders: list[GraphNode], injected_into_cal
     return None
 
 
+# Package segments that name a layer, not a feature. A class's module is its package without
+# these at the end: `shop.orders.service` and `shop.orders.repository` are both module
+# `shop.orders`. A project laid out by layer only (`shop.service`, `shop.repository`) is one
+# module, and the module rules stay silent on it.
+_LAYER_SEGMENTS = {
+    "controller", "controllers", "service", "services", "repository", "repositories", "repo", "repos",
+    "entity", "entities", "model", "models", "dto", "dtos", "impl", "config", "configuration",
+    "mapper", "mappers", "web", "rest", "api", "dao", "util", "utils", "helper", "helpers",
+    "component", "components", "enums", "exception", "exceptions", "scheduler", "schedulers",
+    "job", "jobs", "scheduled", "event", "events", "listener", "listeners", "validator", "validators",
+}
+
+
+def module_of(node: GraphNode) -> str:
+    """The feature package a Java class belongs to, or "" when it cannot be told."""
+    if node.language != "java":
+        return ""
+    parts = (node.package or node.id.rsplit(".", 1)[0]).split(".")
+    while len(parts) > 1 and parts[-1].lower() in _LAYER_SEGMENTS:
+        parts.pop()
+    return ".".join(parts)
+
+
+def _short_modules(graph: CodeGraph) -> dict[str, str]:
+    """Every module's name without the package prefix all of them share (`com.shop.orders` -> `orders`)."""
+    modules = {m for m in (module_of(n) for n in graph.nodes.values() if not _is_test(n)) if m}
+    split = [m.split(".") for m in modules]
+    common = 0
+    if len(split) > 1:
+        for column in zip(*split, strict=False):
+            if len(set(column)) > 1:
+                break
+            common += 1
+        common = min(common, min(len(p) for p in split) - 1)
+    return {m: ".".join(m.split(".")[common:]) or m for m in modules}
+
+
+def _apart(a: str, b: str) -> bool:
+    """Two different modules, neither inside the other (a package and its sub-package are one family)."""
+    return bool(a and b) and a != b and not a.startswith(b + ".") and not b.startswith(a + ".")
+
+
+_READS = ("find", "get", "exists", "count", "read", "load", "query", "search", "list", "fetch", "is", "has")
+
+
+def _only_reads(src: GraphNode, dst: GraphNode) -> bool:
+    """Every call *src* makes on *dst* is a lookup by its name. False when the calls were not read."""
+    methods = _calls_on(src, dst).get("methods", [])
+    return bool(methods) and all(m.lower().startswith(_READS) for m in methods)
+
+
+def _managed_links(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> list[tuple[GraphNode, GraphNode]]:
+    """Injection between container-managed Java classes of different modules, tests left out."""
+    from codemind.analysis.issues import _managed
+
+    links = []
+    for src_id, targets in injected.items():
+        src = graph.nodes[src_id]
+        if src.language != "java" or _is_test(src) or not _managed(src):
+            continue
+        for dst in targets:
+            if dst.language == "java" and _managed(dst) and not _is_test(dst) and \
+                    _apart(module_of(src), module_of(dst)):
+                links.append((src, dst))
+    return links
+
+
+def _use_note(src: GraphNode, dst: GraphNode) -> tuple[str, int, int]:
+    """How *src* uses *dst*: (text, line, call sites). Says so when the calls were not read."""
+    if "dependency_use" not in (src.metadata or {}):
+        return "how it is used was not read", 0, 0
+    c = _calls_on(src, dst)
+    if dst.name in _use(src).get("unused", []):
+        return "injected but never used", c.get("line", 0), 0
+    methods = ", ".join(f"`{m}()`" for m in c.get("methods", [])[:5])
+    if not methods:
+        return "no direct calls found", c.get("line", 0), 0
+    more = len(c.get("methods", [])) - 5
+    return f"calls {methods}" + (f" and {more} more" if more > 0 else ""), c.get("line", 0), c.get("sites", 0)
+
+
+def _foreign_repositories(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> tuple[list[Refactoring], set]:
+    """Repositories queried from another module although their own module has a service for them.
+
+    Returns the suggestions and the (user id, repository id) pairs they cover, so the module
+    rule does not count the same links again.
+    """
+    holders: dict[str, list[GraphNode]] = {}
+    for src_id, targets in injected.items():
+        for t in targets:
+            holders.setdefault(t.id, []).append(graph.nodes[src_id])
+    by_repo: dict[str, list[GraphNode]] = {}
+    for src, dst in _managed_links(graph, injected):
+        # A controller using a repository is the layer rule's finding; configuration classes wire things up.
+        # An injected repository that is never used has its own suggestion (remove it).
+        if dst.type == "repository" and src.type not in ("controller", "configuration") \
+                and dst.name not in _use(src).get("unused", []):
+            by_repo.setdefault(dst.id, []).append(src)
+    out, covered = [], set()
+    short = _short_modules(graph)
+    for repo_id, users in sorted(by_repo.items()):
+        repo = graph.nodes[repo_id]
+        home = [h for h in holders.get(repo_id, []) if module_of(h) == module_of(repo)]
+        owner = _owning_service(repo, home, set())
+        if owner is None:
+            continue
+        users = sorted(users, key=lambda n: n.name)
+        reads = all(_only_reads(u, repo) for u in users)
+        steps, evidence, sites = [], [], 0
+        for u in users:
+            note, line, n = _use_note(u, repo)
+            sites += n
+            steps.append(f"{u.name} (module {short[module_of(u)]}): {note} on {repo.name}. Ask {owner.name} "
+                         f"instead; add a method there if none fits. Then remove {repo.name} from {u.name}.")
+            evidence.append({**_loc(u, line), "note": note})
+            covered.add((u.id, repo_id))
+        evidence.append({**_loc(owner, owner.line), "note": f"the service of module {short[module_of(repo)]} that already uses {repo.name}"})
+        names = ", ".join(u.name for u in users[:3]) + (f" and {len(users) - 3} more" if len(users) > 3 else "")
+        out.append(Refactoring(
+            kind="foreign_repository",
+            title=f"{repo.name} is {'read' if reads else 'used'} from outside its module by {names}",
+            why=(f"A repository is its module's private storage. {repo.name} belongs to module "
+                 f"{short[module_of(repo)]}, where {owner.name} already works with it; classes in other "
+                 f"modules that query it directly skip whatever {owner.name} checks or records, and the "
+                 "data cannot change shape without touching all of them."
+                 + (" Here the other modules only look data up, the mildest form: worth doing when you "
+                    "next change this repository, not urgent." if reads else "")),
+            steps=steps, effort="small" if reads or (len(users) == 1 and sites <= 2) else "medium",
+            evidence=evidence[:6], affected=[u.name for u in users],
+            components=[repo.id, owner.id] + [u.id for u in users],
+            key=f"foreign_repository:{repo.id}",
+        ))
+    return out, covered
+
+
+def _module_cycles(graph: CodeGraph, injected: dict[str, list[GraphNode]], covered: set) -> list[Refactoring]:
+    """Pairs of modules whose classes inject each other, with the lighter direction to cut."""
+    between: dict[tuple[str, str], list[tuple[GraphNode, GraphNode]]] = {}
+    for src, dst in _managed_links(graph, injected):
+        if (src.id, dst.id) not in covered:
+            between.setdefault((module_of(src), module_of(dst)), []).append((src, dst))
+    out = []
+    short = _short_modules(graph)
+    for (a, b), forward in sorted(between.items()):
+        back = between.get((b, a))
+        if not back or a > b:
+            continue
+
+        # Fewest call sites to rewrite; by number of links when some of the calls were not read.
+        all_read = all("dependency_use" in (s.metadata or {}) for s, _d in [*forward, *back])
+
+        def weight(links: list) -> tuple[int, int]:
+            sites = sum(_use_note(s, d)[2] for s, d in links)
+            return (sites, len(links)) if all_read else (len(links), sites)
+
+        cut, keep, x, y = (forward, back, a, b) if weight(forward) <= weight(back) else (back, forward, b, a)
+        steps = [f"Cut the lighter direction, {short[x]} → {short[y]}: {len(cut)} link(s), against "
+                 f"{len(keep)} the other way."]
+        evidence = []
+        for s, d in sorted(cut, key=lambda p: (p[0].name, p[1].name)):
+            note, line, _n = _use_note(s, d)
+            steps.append(f"{s.name} uses {d.name}: {note}.")
+            evidence.append({**_loc(s, line), "note": f"uses {d.name} ({short[y]})"})
+        steps.append(f"For each, one of: move the class to the module that uses it most; put a small "
+                     f"interface in {short[x]} with the methods it needs, which {short[y]} implements; or, "
+                     f"if the call only tells {short[y]} that something happened, publish an event that "
+                     f"{short[y]} listens to.")
+        first = sorted(keep, key=lambda p: (p[0].name, p[1].name))[0]
+        evidence.append({**_loc(first[0], _use_note(*first)[1]),
+                         "note": f"the other direction, for example: uses {first[1].name} ({short[x]})"})
+        out.append(Refactoring(
+            kind="module_cycle",
+            title=f"Modules {short[a]} and {short[b]} depend on each other",
+            why=("Two modules that use each other cannot be understood, tested or changed separately: "
+                 "a change in either can break the other. One direction should remain."),
+            steps=steps, effort="medium" if len(cut) <= 2 else "large",
+            evidence=evidence[:7], affected=sorted({s.name for s, _d in cut}),
+            components=list(dict.fromkeys([n.id for pair in cut for n in pair] + [n.id for pair in keep[:6] for n in pair])),
+            key=f"module_cycle:{a}+{b}",
+        ))
+    return out
+
+
 def _http_in_components(graph: CodeGraph) -> list[Refactoring]:
     out = []
     services: dict[str, GraphNode] = {}
@@ -363,14 +549,39 @@ def _split_classes(graph: CodeGraph, injected: dict[str, list[GraphNode]]) -> li
 
 def use_data_missing(graph: CodeGraph) -> bool:
     """True when the graph was built before CodeMind recorded how dependencies are used."""
-    parsed = [n for n in graph.nodes.values() if n.language in ("java", "typescript")]
+    holders = {e.source for e in graph.edges if e.kind == EDGE_INJECTS}
+    parsed = [n for n in graph.nodes.values() if n.language in ("java", "typescript") and n.id in holders]
     return bool(parsed) and not any("dependency_use" in (n.metadata or {}) for n in parsed)
+
+
+def not_checked(graph: CodeGraph) -> list[str]:
+    """What the plan could not look at, in words, so an empty plan is not read as "all good"."""
+    notes = []
+    holders = {e.source for e in graph.edges if e.kind == EDGE_INJECTS}
+    by_lang: dict[str, int] = {}
+    for n in graph.nodes.values():
+        if n.id in holders and n.language not in ("java", "typescript") and not _is_test(n):
+            by_lang[n.language or "unknown"] = by_lang.get(n.language or "unknown", 0) + 1
+    for lang, count in sorted(by_lang.items()):
+        notes.append(f"{count} {lang} class(es) with dependencies were not checked for unused dependencies, "
+                     "layer shortcuts or splits: how a class uses its dependencies is read for Java and "
+                     "TypeScript only.")
+    java = [n for n in graph.nodes.values() if n.language == "java" and not _is_test(n)]
+    if java and len({module_of(n) for n in java}) <= 1:
+        notes.append("The Java code is in one module (packages are laid out by layer, not by feature), so "
+                     "the module rules had nothing to compare.")
+    elif not java and any(n.language not in ("typescript", "javascript") for n in graph.nodes.values()):
+        notes.append("Module rules (a repository used from another module, modules that depend on each "
+                     "other) read Java packages only.")
+    return notes
 
 
 def find_refactorings(graph: CodeGraph) -> list[Refactoring]:
     """Suggestions in the order to do them: cycles first, splits last."""
     injected = _injected(graph)
+    foreign, covered = _foreign_repositories(graph, injected)
     found = (_break_cycles(graph, injected) + _unused_dependencies(graph) + _wrong_layers(graph, injected)
+             + foreign + _module_cycles(graph, injected, covered)
              + _http_in_components(graph) + _split_classes(graph, injected))
     found.sort(key=lambda r: (ORDER[r.kind], r.title))
     return found
