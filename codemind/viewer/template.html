@@ -1280,7 +1280,9 @@ const DATA = /*__CODEMIND_DATA__*/null;
     const blind = (bs.calls_not_fully_read || []).length + (bs.controllers_without_readable_routes || []).length;
     panel.innerHTML = `<h2>Issues</h2>` + ignoreFileNote() +
       `<div class="meta">${rows.length} shown of ${ISS.length}. Click one to see it on the graph with a suggested fix.</div>` +
-      (rows.length ? `<ul>${rows.map(issueRow).join("")}</ul>` :
+      (bs.link_checks_not_run ? `<div class="warnbox"><b>The main checks could not run.</b> ${esc(bs.link_checks_not_run)}</div>` : "") +
+      (rows.length ? `<ul>${rows.map(issueRow).join("")}</ul>` : bs.link_checks_not_run ?
+        `<div class="hint">Nothing found, but that is not a clean result (see above).</div>` :
         `<div class="hint">No problems found${knownIssues ? ` that are not marked as known` : ""}.</div>`) +
       (!all && infoCount ? `<button class="act" id="showInfo">Show ${infoCount} informational</button>` : "") +
       (knownIssues ? `<button class="act" id="showKnown">${known ? "Hide" : "Show"} ${knownIssues} marked as known</button>` : "") +
@@ -1341,10 +1343,14 @@ const DATA = /*__CODEMIND_DATA__*/null;
       (rows.length ? `<ul>${rows.map(refRow).join("")}</ul>` : STALE.use_data_missing ?
         `<div class="hint">Could not tell: the checks that need dependency-use data were skipped. This is not a clean result.</div>` :
         knownRefs ? `<div class="hint">Nothing else to suggest: the rest are marked as known.</div>` :
+        (DATA.not_checked || []).length ? `<div class="hint">Nothing to suggest from what could be read.</div>` :
         `<div class="hint">Nothing to suggest: no cycles, unused dependencies, layer shortcuts or classes doing several jobs.</div>`) +
+      ((DATA.not_checked || []).length ? `<h3>Not checked</h3><div class="meta">${DATA.not_checked.map(esc).join("<br>")}</div>` : "") +
       (knownRefs ? `<button class="act" id="showKnownRefs">${known ? "Hide" : "Show"} ${knownRefs} marked as known</button>` : "") +
       `<h3>What is checked</h3><div class="meta">Dependency cycles and the lightest link to cut; injected dependencies that are never used; ` +
-      `controllers that use repositories; UI components that make HTTP calls; classes whose methods fall into groups using separate dependencies. ` +
+      `controllers that use repositories; a repository used from another module although its own module has a service for it; ` +
+      `two modules that depend on each other (modules are Java feature packages); UI components that make HTTP calls; ` +
+      `classes whose methods fall into groups using separate dependencies. ` +
       `Only what the graph shows is suggested; naming and method length are left to you.</div>`;
     wireRefs();
     const kn = document.getElementById("showKnownRefs");

@@ -153,15 +153,27 @@ the evidence (file:line) and names the components to check afterwards:
 2. **Dependencies that are injected but never used.**
 3. **Controllers that use repositories**, pointing at the service that should own the work
    (preferably one the controller already injects).
-4. **UI components that make HTTP calls themselves**, pointing at the service that already calls
+4. **A repository used from another module**, although its own module has a service for it:
+   the calls each outside class makes, and the service to ask instead. Lookups only are marked
+   as the mild form.
+5. **Two modules that depend on each other**, with the lighter direction to cut and each link
+   in it.
+6. **UI components that make HTTP calls themselves**, pointing at the service that already calls
    that API.
-5. **Classes doing several jobs:** when a class has many dependencies and its methods fall into
+7. **Classes doing several jobs:** when a class has many dependencies and its methods fall into
    groups that use different ones, CodeMind lists the groups and where each could move.
 
 ```bash
 codemind refactor          # the plan, in the order to do it
 codemind refactor --json
 ```
+
+A module is a Java feature package: a class's package without trailing layer folders such as
+`service` or `repository`, so `shop.orders.service` and `shop.orders.repository` are both
+`shop.orders`. A project laid out by layer only is one module and gets neither module
+suggestion. How a class uses its dependencies is read for Java and TypeScript; the plan ends
+with a "Not checked" list of what it could not look at, so a short plan is not read as a clean
+one.
 
 Only what the graph shows is suggested; naming, method length and style are left to you. In
 `codemind view` the Refactor button shows the plan on the graph with a **Copy refactor request**
@@ -460,15 +472,24 @@ codemind decisions show <slug>
 
 ## Supported Stacks
 
-### Native parsers — fully offline, no API key ever
+### What works on which stack
 
-| Language | Frameworks | Edges extracted |
-|----------|-----------|----------------|
-| Java | Spring Boot, Jakarta EE, Lombok, JPA | injects, calls, extends, implements |
-| TypeScript | Angular, React, Next.js, NestJS | injects, calls, extends, implements |
-| Python | FastAPI, Django, Flask, Pydantic, SQLAlchemy | injects, calls, extends |
+CodeMind is built and tested first on Spring Boot with Angular. Classes are read natively
+(tree-sitter, offline, no API key) in Java, TypeScript and Python; how much of the rest works
+depends on the stack. "Partly" and "not yet" are stated plainly so an empty result is not
+mistaken for a clean one.
 
-**Fullstack cross-layer routing:** Spring Boot + Angular, Spring Boot + React. CodeMind detects frontend HTTP calls and backend routes, then creates cross-layer edges — so `trace_request("/api/offers")` shows the full path from Angular service to Spring controller.
+| Stack | Graph of classes and links | Frontend↔backend links and issues | Refactoring plan | Live requests |
+|-------|---------------------------|-----------------------------------|------------------|---------------|
+| Spring Boot + Angular | Yes | Yes (tested on real projects) | Yes | Yes (Java backends) |
+| NestJS | Yes | Routes read; partly tested | Unused dependencies; layer rules partly | No |
+| React components | Components | Calls made inside a component are read | Not yet | n/a |
+| Python classes | Classes, inheritance, constructor dependencies | Not yet | Not yet | No |
+| Plain functions: Express routers, FastAPI, Flask or Django endpoints, modules of API functions | Not yet (only classes become components) | Not yet | Not yet | No |
+| Vue files | Not yet | Not yet | Not yet | n/a |
+
+When CodeMind reads no routes or no calls in a project, `codemind issues` says its link checks
+did not run instead of "No problems found".
 
 ### Any other language — via `index_file` + `add_component` — free, no API key
 

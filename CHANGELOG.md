@@ -5,6 +5,12 @@ All notable changes to CodeMind are documented here.
 ## Unreleased
 
 ### Added
+- **Two module suggestions in `codemind refactor`** (Java). A repository used from another
+  module although its own module has a service for it: the calls each outside class makes, the
+  service to ask instead, and "read" in the title when they only look data up. Two modules
+  whose classes inject each other: the lighter direction to cut and each link in it. A module
+  is a class's package without trailing layer folders (`service`, `repository`, ...); only
+  container-managed classes count; a project laid out by layer only gets neither.
 - **Live requests of a Java backend: `codemind trace` (for development).** Shows real
   requests of a Java backend running on your computer on the graph page: the endpoint and its
   status, the controller, service and repository methods that ran, in order, with their
@@ -20,6 +26,21 @@ All notable changes to CodeMind are documented here.
   size and SHA-256; nothing is downloaded otherwise. `--package` limits what is recorded.
   `.codemind/trace-agent.properties` is per computer and added to `.codemind/.gitignore`.
   `codemind view` is unchanged.
+
+### Fixed
+- **A name in Java code is no longer linked to a TypeScript class of the same name.** A bare
+  type name was linked to the only project class with that name in any language, so a Spring
+  service holding `javax.sql.DataSource` got an "injects" link to a frontend model called
+  `DataSource`. Names now resolve within one language family; frontend-to-backend HTTP links
+  are unaffected. Run `codemind scan` to drop the wrong links from an existing graph.
+- **An empty result no longer reads as a clean one.** `codemind issues` printed "No problems
+  found" on projects where it had read no routes or no calls (plain-function routers and
+  endpoints, API function modules and Vue files are not read yet); it now says its link checks
+  did not run, on the command line, on the page and in `find_issues`. `codemind refactor` lists
+  what it could not check. A fresh scan whose classes hold no dependencies is no longer called
+  "built by an older CodeMind".
+- **The README's stack table** claimed more than is tested; it now says what works, partly
+  works or is not read yet on each stack.
 
 ## 0.7.0 — 2026-12-06
 

@@ -206,7 +206,7 @@ def build_view_data(graph: CodeGraph, root: Path | None = None,
             "locations": issue.locations, "nodes": refs, "request": issue.fix_request(),
             **known(issue.key, "issues"),
         })
-    from codemind.analysis.refactor import find_refactorings, use_data_missing
+    from codemind.analysis.refactor import find_refactorings, not_checked, use_data_missing
 
     refactorings = []
     for r in find_refactorings(graph):
@@ -231,6 +231,7 @@ def build_view_data(graph: CodeGraph, root: Path | None = None,
         "issues": issues,
         "refactorings": refactorings,
         "blind_spots": blind_spots(graph),
+        "not_checked": not_checked(graph),
         "ignore_file_error": ignore_error,
         "stale": _stale(graph, edge_rows, evidence, use_data_missing(graph)),
         "groups": groups,

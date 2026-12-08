@@ -324,8 +324,9 @@ ignored, so a CI job can fail on new findings while accepted ones stay in the ig
 ## `refactor`
 
 An ordered plan for improving how components are connected: cycles, unused injected
-dependencies, controllers that use repositories, UI components making HTTP calls, classes
-doing several jobs. Each step has why, what to do, evidence and what to check afterwards.
+dependencies, controllers that use repositories, a repository used from another module, two
+modules that depend on each other (modules are Java feature packages), UI components making
+HTTP calls, classes doing several jobs. It ends with what it could not check. Each step has why, what to do, evidence and what to check afterwards.
 Graphs from before 0.6.0 need one `codemind scan` first.
 
 ```bash
