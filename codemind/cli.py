@@ -1108,9 +1108,16 @@ def issues(
         console.print(f"  {line}")
         console.print()
     informational = sum(1 for i in live if i.severity == "info")
+    not_run = blind_spots(graph)["link_checks_not_run"]
     if not shown:
         rest = [f"{informational} informational"] + ([f"{len(known)} marked as known"] if known else [])
-        console.print(f"  [green]✓[/green] No problems found ({', '.join(rest)}; see --all).")
+        if not_run:
+            console.print(f"  [yellow]○[/yellow] Nothing found, but the main checks could not run ({', '.join(rest)}).")
+        else:
+            console.print(f"  [green]✓[/green] No problems found ({', '.join(rest)}; see --all).")
+    if not_run:
+        console.print(f"  [dim]Not checked: {escape(not_run)}[/dim]")
+        console.print()
     style = {"error": "red", "warning": "yellow", "info": "cyan"}
     for i in shown:
         sure = "" if i.confidence == "high" else " [dim](check)[/dim]"
@@ -1176,7 +1183,7 @@ def refactor(
       codemind refactor --ignore "split_class:com.shop.orders.OrderService" --reason "accepted"
     """
     from codemind.analysis.ignore import finding_dict, mark, read_ignored
-    from codemind.analysis.refactor import KINDS, find_refactorings, use_data_missing
+    from codemind.analysis.refactor import KINDS, find_refactorings, not_checked, use_data_missing
     from codemind.graph.store import GraphStore
 
     project = _get_project(path)
@@ -1192,7 +1199,7 @@ def refactor(
     stale = use_data_missing(graph)
     if as_json:
         data = {"ok": True, "refactorings": [finding_dict(r, ignored) for r in found],
-                "rescan_needed": stale, "ignored_count": len(known)}
+                "rescan_needed": stale, "ignored_count": len(known), "not_checked": not_checked(graph)}
         if ignore_error:
             data["ignore_file_error"] = ignore_error
         _print_json(data)
@@ -1210,6 +1217,8 @@ def refactor(
         if known:
             console.print(f"  [green]✓[/green] Nothing else to suggest: {len(known)} suggestion(s) are marked "
                           "as known (see --all).")
+        elif not_checked(graph):
+            console.print("  [yellow]○[/yellow] Nothing to suggest from what could be read.")
         else:
             console.print("  [green]✓[/green] Nothing to suggest: no cycles, unused dependencies, layer shortcuts or "
                           "classes doing several jobs were found.")
@@ -1235,6 +1244,8 @@ def refactor(
                       "with a request to copy into Claude Code.[/dim]")
     if known and (plan or stale) and not show_all:
         console.print(f"  [dim]{len(known)} suggestion(s) marked as known are hidden; --all shows them.[/dim]")
+    for note in not_checked(graph):
+        console.print(f"  [dim]Not checked: {escape(note)}[/dim]")
     console.print()
 
 

@@ -187,15 +187,22 @@ class CodeGraph:
         TypeScript ``Offer`` model, or two DTOs in different packages). Prefer a
         node in the same language as the source, then the one whose package or
         path shares the longest prefix with the source, then the lowest ID so
-        the result is the same on every run.
+        the result is the same on every run. A node in another language family is
+        never returned.
         """
         ids = (candidates if candidates is not None else self.candidates_by_name()).get(name)
         if not ids:
             return None
-        if len(ids) == 1:
-            return ids[0]
         source = self.nodes.get(source_id)
         if source is None:
+            return ids[0]
+        # A name in Java code never means a TypeScript class (or the reverse): `DataSource` in a
+        # Spring service is javax.sql.DataSource, not the frontend model that happens to share
+        # the name. Only HTTP calls join the two sides, and those links carry full IDs.
+        ids = [nid for nid in ids if same_family(source.language, self.nodes[nid].language)]
+        if not ids:
+            return None
+        if len(ids) == 1:
             return ids[0]
         source_parts = _id_parts(source_id)
 
@@ -243,7 +250,10 @@ class CodeGraph:
         # Also match edges that used the simple name as target
         if simple_name != node_id:
             seen = {id(e) for e in result}
-            result += [e for e in self._edges_to.get(simple_name, []) if id(e) not in seen]
+            for e in self._edges_to.get(simple_name, []):
+                src = self.nodes.get(e.source)
+                if id(e) not in seen and (node is None or src is None or same_family(src.language, node.language)):
+                    result.append(e)
         return result
 
     def resolve(self, query: str) -> GraphNode | None:
@@ -255,6 +265,18 @@ class CodeGraph:
             if node.name.lower() == lower:
                 return node
         return None
+
+    def resolve_ref(self, ref: str, from_id: str) -> GraphNode | None:
+        """The node an edge endpoint *ref* means, seen from the component *from_id*.
+
+        An exact ID, or else the best node with that simple name in the same language family
+        as *from_id*. Use this for edge sources and targets; :meth:`resolve` is for a name a
+        person typed.
+        """
+        if ref in self.nodes:
+            return self.nodes[ref]
+        match = self.best_match(ref, from_id)
+        return self.nodes[match] if match else None
 
     def nodes_by_file(self, file_path: str) -> list[GraphNode]:
         """All nodes declared in *file_path*."""
@@ -270,7 +292,7 @@ class CodeGraph:
         """Edges from *node_id* whose target is a known project node."""
         return [
             e for e in self.edges_from(node_id)
-            if self.resolve(e.target) is not None
+            if self.resolve_ref(e.target, node_id) is not None
         ]
 
     def stats(self) -> dict[str, int | str]:
@@ -320,6 +342,17 @@ class CodeGraph:
         for edge in self.edges:
             self._edges_from.setdefault(edge.source, []).append(edge)
             self._edges_to.setdefault(edge.target, []).append(edge)
+
+
+_FAMILIES = {"java": "jvm", "kotlin": "jvm", "scala": "jvm", "groovy": "jvm",
+             "typescript": "web", "javascript": "web"}
+
+
+def same_family(a: str, b: str) -> bool:
+    """Whether code in language *a* can name a class written in language *b* directly."""
+    if not a or not b:
+        return True
+    return _FAMILIES.get(a, a) == _FAMILIES.get(b, b)
 
 
 def _id_parts(node_id: str) -> list[str]:

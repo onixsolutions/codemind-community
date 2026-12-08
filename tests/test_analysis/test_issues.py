@@ -157,3 +157,17 @@ def test_command_and_tool(tmp_path: Path) -> None:
     assert "web/S.ts:7" in text and "fix:" in text
     tool = tool_find_issues(g, "S")
     assert tool.data["total"] == 1 and tool.data["issues"][0]["locations"][0]["line"] == 7
+
+
+def test_an_empty_list_says_when_the_link_checks_could_not_run() -> None:
+    """Routes or calls written as plain functions are not read; that must not look like "all good"."""
+    from codemind.analysis.issues import blind_spots, link_checks_not_run
+    from codemind.core.graph import CodeGraph, GraphNode
+
+    g = CodeGraph.empty("p")
+    g.add_node(GraphNode(id="web/OrderList", name="OrderList", type="component", language="typescript",
+                         package="web", file="web/OrderList.tsx", metadata={"api_calls": ["/api/orders"]}))
+    assert "no HTTP routes" in link_checks_not_run(g) and "Express" in blind_spots(g)["link_checks_not_run"]
+    g.add_node(GraphNode(id="api.OrderController", name="OrderController", type="controller", language="java",
+                         package="api", file="api/OrderController.java", metadata={"routes": ["/api/orders"]}))
+    assert link_checks_not_run(g) == ""

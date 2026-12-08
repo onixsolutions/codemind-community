@@ -457,7 +457,32 @@ def blind_spots(graph: CodeGraph) -> dict:
     unread = [n.name for n in graph.nodes.values()
               if n.type == "controller" and n.language in ("java", "kotlin")
               and not (n.metadata or {}).get("routes")]
+    with_routes = sum(1 for n in graph.nodes.values() if (n.metadata or {}).get("routes"))
+    with_calls = sum(1 for n in graph.nodes.values() if (n.metadata or {}).get("api_calls"))
     return {
         "calls_not_fully_read": sorted(set(getattr(find_issues, "last_unreadable", []))),
         "controllers_without_readable_routes": sorted(unread),
+        "components_with_routes": with_routes,
+        "components_with_calls": with_calls,
+        "link_checks_not_run": link_checks_not_run(graph),
     }
+
+
+def link_checks_not_run(graph: CodeGraph) -> str:
+    """Why the frontend-to-backend checks had nothing to compare, or "" when they ran.
+
+    Routes and HTTP calls are read from the components in the graph, and a component is a
+    class (or a React component). Code written as plain functions (an Express router file, a
+    FastAPI or Flask endpoint module, a module of API helper functions) is not a component
+    yet, so its routes and calls are not seen. An empty list must not read as "all good" then.
+    """
+    with_routes = any((n.metadata or {}).get("routes") for n in graph.nodes.values())
+    with_calls = any((n.metadata or {}).get("api_calls") for n in graph.nodes.values())
+    if with_routes and with_calls:
+        return ""
+    missing = ("no HTTP routes and no HTTP calls" if not with_routes and not with_calls
+               else "no HTTP routes" if not with_routes else "no HTTP calls")
+    return (f"CodeMind read {missing} in this project, so calls were not compared with routes. It reads "
+            "them from classes (Spring and NestJS controllers, Angular services) and React components; "
+            "routes and calls written as plain functions (Express routers, FastAPI, Flask or Django "
+            "endpoints, modules of API functions, Vue files) are not read yet.")

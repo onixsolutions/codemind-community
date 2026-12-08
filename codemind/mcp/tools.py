@@ -791,7 +791,7 @@ def tool_find_issues(graph: CodeGraph, component: str = "", refactor: bool = Fal
         if node is None:
             return _failed("not_found", f"Component `{component}` not found in the graph.", query=component)
     if refactor:
-        from codemind.analysis.refactor import find_refactorings, use_data_missing
+        from codemind.analysis.refactor import find_refactorings, not_checked, use_data_missing
 
         plan = [r for r in find_refactorings(graph) if node is None or node.id in r.components]
         plan, known = mark(plan, ignored)
@@ -804,8 +804,10 @@ def tool_find_issues(graph: CodeGraph, component: str = "", refactor: bool = Fal
         for k, r in enumerate(plan[:40], 1):
             lines.append(f"{k}. **{r.title}** ({r.effort}). {r.why}")
             lines += [f"   - {s}" for s in r.steps]
+        unchecked = not_checked(graph)
+        lines += [f"\nNot checked: {n}" for n in unchecked]
         return _ok("\n".join(lines) + known_note(len(known)), refactorings=[r.to_dict() for r in plan[:40]],
-                   total=len(plan), ignored=len(known), **extra)
+                   total=len(plan), ignored=len(known), not_checked=unchecked, **extra)
     found = find_issues(graph)
     if node is not None:
         found = [i for i in found if node.id in i.components]
@@ -816,8 +818,11 @@ def tool_find_issues(graph: CodeGraph, component: str = "", refactor: bool = Fal
             f"`{loc['file']}:{loc['line']}`" if loc.get("line") else f"`{loc['file']}`" for loc in i.locations[:2])
         sure = "" if i.confidence == "high" else " (check)"
         lines.append(f"- **{i.severity}**{sure}: {i.title}. {where}. Fix: {i.fix}")
+    spots = blind_spots(graph)
+    if spots["link_checks_not_run"]:
+        lines.append(f"\nNot checked: {spots['link_checks_not_run']}")
     return _ok(
         "\n".join(lines) + known_note(len(known)),
-        issues=[i.to_dict() for i in found[:60]], total=len(found), blind_spots=blind_spots(graph),
+        issues=[i.to_dict() for i in found[:60]], total=len(found), blind_spots=spots,
         ignored=len(known), **extra,
     )
