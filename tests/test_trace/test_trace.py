@@ -1,4 +1,4 @@
-"""The live-trace prototype: reading the agent's export, the settings written for the agent,
+"""Live request tracing: reading the agent's export, the settings written for the agent,
 matching spans to the graph, and turning one request's spans into ordered steps.
 
 Test bytes are built here with a small encoder. A real export is never used as a fixture: it
@@ -181,12 +181,15 @@ def test_agent_properties_send_traces_only_to_this_computer_and_keep_sql_masked(
     assert props["otel.exporter.otlp.endpoint"] == "http://127.0.0.1:4318"
     assert props["otel.exporter.otlp.protocol"] == "http/protobuf"
     assert props["otel.metrics.exporter"] == "none" and props["otel.logs.exporter"] == "none"
-    assert props["otel.instrumentation.common.db-statement-sanitizer.enabled"] == "true"
+    assert props["otel.instrumentation.common.db-statement-sanitizer.enabled"] == "true"     # older agents
+    assert props["otel.instrumentation.common.db.query-sanitization.enabled"] == "true"      # 2.34 and later
+    assert props["otel.instrumentation.common.controller-telemetry.enabled"] == "true"
+    assert props["otel.instrumentation.common.experimental.controller-telemetry.enabled"] == "true"
     assert props["otel.service.name"] == "shop"
     assert props["otel.instrumentation.methods.include"].startswith(f"{PKG}.OrderController[")
-    assert stats == {"classes": 3, "methods": 5}
+    assert (stats["classes"], stats["methods"], stats["left_out"], stats["outside_packages"]) == (3, 5, {}, 0)
     empty, stats = agent_properties(CodeGraph.empty("x"), 1)
-    assert "methods.include" not in empty and stats == {"classes": 0, "methods": 0}
+    assert "methods.include" not in empty and (stats["classes"], stats["methods"]) == (0, 0)
 
 
 # ── matching spans to the graph ──────────────────────────────────────────────
@@ -269,7 +272,9 @@ def test_a_trace_becomes_a_request_when_its_server_span_arrives_even_in_a_later_
     store.add(spans[5:])
     listed = store.requests()
     assert [r["route"] for r in listed] == ["/orders/{id}"] and "steps" not in listed[0]
-    assert store.stats() == {"received": 9, "dropped": 0, "waiting": 0, "kept": 1, "max_requests": MAX_REQUESTS}
+    stats = store.stats()
+    assert {k: stats[k] for k in ("received", "dropped", "waiting", "kept", "max_requests")} == {
+        "received": 9, "dropped": 0, "waiting": 0, "kept": 1, "max_requests": MAX_REQUESTS}
     assert len(store.request(listed[0]["id"])["steps"]) == 7
     assert store.request("f" * 32) is None
 

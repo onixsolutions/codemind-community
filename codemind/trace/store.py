@@ -20,6 +20,31 @@ MAX_STEPS = 400            # steps sent to the page per request
 MAX_TEXT = 2000            # characters of one SQL statement or exception message
 MAX_FRAMES = 12
 
+MAX_CLASSES_SEEN = 5000    # distinct recorded class names remembered for the graph check
+
+# Scopes (instrumentation names) of the agent's spans that this module treats specially.
+HANDLER_SCOPE = "io.opentelemetry.spring-webmvc"      # the framework calling a controller method
+DATA_SCOPE = "io.opentelemetry.spring-data"           # a Spring Data repository call
+# Framework classes: their spans say nothing about whether the graph matches the project.
+# Named by package, not "org.springframework." as a whole: Spring's own samples live there.
+_FRAMEWORK = ("org.springframework.web.", "org.springframework.boot.", "org.springframework.data.",
+              "org.springframework.security.", "org.springframework.http.", "org.springframework.cloud.",
+              "org.springdoc.", "springfox.", "io.swagger.", "java.", "javax.", "jakarta.", "org.apache.",
+              "org.hibernate.", "io.micrometer.", "com.sun.", "sun.", "kotlin.")
+
+# Spring's messages for a rejected request quote what the client sent. The values are masked,
+# as the agent masks values in SQL; the rest of the message (field, rule) is kept.
+_REJECTED = re.compile(r"rejected value \[.*?\](?=; codes \[|\]|$)", re.S)
+_INPUT = re.compile(r'(For input string: )"[^"]*"')
+
+
+def mask_values(message: str) -> str:
+    """An exception message with the request values Spring quotes in it masked."""
+    message = _REJECTED.sub("rejected value [masked]", message)
+    message = _INPUT.sub(r"\1(masked)", message)
+    return message
+
+
 _PROXY = re.compile(r"\$\$(SpringCGLIB|EnhancerBySpringCGLIB|EnhancerByCGLIB|FastClassBySpringCGLIB)\$\$.*$")
 _FRAME = re.compile(r"^\s*at\s+(?:[\w.$-]+/)?([\w.$]+)\.([\w$<>]+)\(([^():]*)(?::(\d+))?\)")
 
@@ -71,7 +96,7 @@ def _exception(graph: CodeGraph, span: dict) -> dict | None:
         attrs = event["attrs"]
         frames, total = parse_frames(graph, str(attrs.get("exception.stacktrace") or ""))
         return {"type": str(attrs.get("exception.type") or ""),
-                "message": str(attrs.get("exception.message") or "")[:MAX_TEXT],
+                "message": mask_values(str(attrs.get("exception.message") or ""))[:MAX_TEXT],
                 "frames": frames, "frames_total": total}
     return None
 
@@ -103,14 +128,20 @@ def build_steps(graph: CodeGraph, spans: list[dict]) -> dict:
         cls, method = class_of(attrs)
         sql = attrs.get("db.query.text") or attrs.get("db.statement")
         step = {"depth": depth, "name": span["name"], "ms": round((span["end"] - span["start"]) / 1e6, 2),
-                "at": round((span["start"] - t0) / 1e6, 2), "error": span["status"] == "error", "count": 1}
+                "at": round((span["start"] - t0) / 1e6, 2), "error": span["status"] == "error", "count": 1,
+                "scope": span.get("scope", "")}
         if span["kind"] == "server":
             step["kind"] = "request"
         elif sql is not None:
             step.update(kind="sql", sql=str(sql)[:MAX_TEXT], inside=inside,
                         table=str(attrs.get("db.collection.name") or attrs.get("db.sql.table") or ""))
         elif cls:
-            step.update(kind="method", cls=cls, method=method, node=node_for(graph, cls))
+            node_id = node_for(graph, cls)
+            step.update(kind="method", cls=cls, method=method, node=node_id)
+            if node_id:            # where the class is, read from the code: for "open in editor"
+                step.update(file=graph.nodes[node_id].file, line=graph.nodes[node_id].line)
+            if str(span.get("scope") or "").startswith(HANDLER_SCOPE):
+                step["handler"] = True
         else:
             step.update(kind="other", inside=inside)
         exc = _exception(graph, span)
@@ -119,9 +150,22 @@ def build_steps(graph: CodeGraph, spans: list[dict]) -> dict:
             step["error"] = True
         return step
 
-    def walk(span: dict, depth: int, inside: str) -> None:
-        step = describe(span, depth, inside)
+    def walk(span: dict, depth: int, inside: str, outer: dict | None = None) -> None:
         kids = sorted(children.get(span["span_id"], []), key=lambda s: s["start"])
+        if (outer is not None and outer.get("kind") == "method" and outer.get("handler")
+                and span.get("scope") != outer.get("scope")
+                and class_of(span["attrs"]) == (outer["cls"], outer["method"])):
+            # One call, two spans: the framework calling the controller method (controller
+            # telemetry) and the method itself (the generated method list). Shown as one step,
+            # which now says that the method's own code ran.
+            outer["body"] = True
+            exc = _exception(graph, span)
+            if exc and "exception" not in outer:
+                outer["exception"], outer["error"] = exc, True
+            for kid in kids:
+                walk(kid, depth, inside, None)
+            return
+        step = describe(span, depth, inside)
         last = steps[-1] if steps else None
         same = (last is not None and not kids and last.get("leaf") and last["depth"] == depth
                 and all(last.get(k) == step.get(k) for k in ("kind", "name", "sql", "cls", "method", "error"))
@@ -134,12 +178,13 @@ def build_steps(graph: CodeGraph, spans: list[dict]) -> dict:
         steps.append(step)
         here = step.get("node") or inside
         for kid in kids:
-            walk(kid, depth + 1, here)
+            walk(kid, depth + 1, here, step)
 
     for root in sorted(roots, key=lambda s: (s["kind"] != "server", s["start"])):
         walk(root, 0, "")
     for n, step in enumerate(steps):
         step.pop("leaf", None)
+        step.pop("scope", None)
         # An exception passes up through every recorded caller. Only the innermost step is
         # where it was thrown; the callers are marked so the page shows it once.
         exc = step.get("exception")
@@ -154,13 +199,25 @@ def build_steps(graph: CodeGraph, spans: list[dict]) -> dict:
     methods = [s for s in steps if s["kind"] == "method"]
     attrs = server["attrs"] if server else {}
     status = attrs.get("http.response.status_code")
+    status = int(status) if isinstance(status, int) else None
+    error = any(s["error"] for s in steps) or (status is not None and status >= 500)
+    nodes: list[str] = []
+    for s in methods:
+        if s["node"] and s["node"] not in nodes:
+            nodes.append(s["node"])
     summary = {
         "method": str(attrs.get("http.request.method") or ""), "route": str(attrs.get("http.route") or ""),
         "name": server["name"] if server else (spans[0]["name"] if spans else ""),
-        "status": int(status) if isinstance(status, int) else None,
+        "status": status,
         "ms": round((server["end"] - server["start"]) / 1e6, 2) if server else 0,
         "started": server["start"] // 1_000_000 if server else 0,          # epoch milliseconds
-        "error": any(s["error"] for s in steps) or (isinstance(status, int) and status >= 500),
+        "error": error,
+        # Failed: a status of 400 or more, or an error recorded on a step.
+        "failed": error or (status is not None and status >= 400),
+        # The components that ran, in the order they first ran (for "requests through it").
+        "nodes": nodes,
+        # The last method of a class in the graph that started: how far the request got.
+        "last_method": next((s["cls"].rsplit(".", 1)[-1] + "." + s["method"] for s in reversed(methods) if s["node"]), ""),
         "exception": next((s["exception"]["type"] for s in steps if "exception" in s), ""),
         "service": spans[0].get("service", "") if spans else "",
         "spans": len(spans), "sql": sum(s["count"] for s in steps if s["kind"] == "sql"),
@@ -182,12 +239,30 @@ class TraceStore:
         self._done: OrderedDict[str, dict] = OrderedDict()
         self.received = 0          # spans received in all
         self.dropped = 0           # spans not kept: no request arrived for them, or over a limit
+        # Classes of the project the agent recorded by itself (controllers called by the
+        # framework, Spring Data repositories), and those of them the graph does not have.
+        self._seen: set[str] = set()
+        self._missing: set[str] = set()
 
-    def add(self, spans: list[dict]) -> None:
+    def _check_class(self, span: dict) -> None:
+        scope = str(span.get("scope") or "")
+        if not scope.startswith((HANDLER_SCOPE, DATA_SCOPE)) or len(self._seen) >= MAX_CLASSES_SEEN:
+            return
+        cls = class_of(span["attrs"])[0]
+        if not cls or cls.startswith(_FRAMEWORK) or cls in self._seen:
+            return
+        self._seen.add(cls)
+        if not node_for(self._graph, cls):
+            self._missing.add(cls)
+
+    def add(self, spans: list[dict], dropped: int = 0) -> None:
+        """Keep a batch of spans. *dropped* counts spans of the batch that were not decoded."""
         with self._lock:
-            self.received += len(spans)
+            self.received += len(spans) + dropped
+            self.dropped += dropped
             touched = set()
             for span in spans:
+                self._check_class(span)
                 trace_id = span["trace_id"]
                 done = self._done.get(trace_id)
                 bucket = done["spans"] if done else self._pending.setdefault(trace_id, [])
@@ -228,7 +303,26 @@ class TraceStore:
         with self._lock:
             return self._view(trace_id) if trace_id in self._done else None
 
+    def clear(self) -> None:
+        """Forget every recorded request (the counts of what was received stay)."""
+        with self._lock:
+            self._pending.clear()
+            self._done.clear()
+
+    def graph_check(self) -> dict:
+        """How many of the project classes the agent recorded on its own are in the graph.
+
+        Only controllers called by the framework and Spring Data repositories are counted:
+        the methods CodeMind asked the agent to record come from the graph, so they always
+        match. ``mismatch`` is true when at least 3 such classes were seen and most of them are
+        not in the graph: the graph is then probably from an older scan or another project.
+        """
+        seen, missing = len(self._seen), len(self._missing)
+        return {"classes_seen": seen, "classes_missing": missing,
+                "missing_examples": sorted(self._missing)[:5],
+                "mismatch": seen >= 3 and missing * 2 > seen}
+
     def stats(self) -> dict:
         with self._lock:
             return {"received": self.received, "dropped": self.dropped, "waiting": len(self._pending),
-                    "kept": len(self._done), "max_requests": MAX_REQUESTS}
+                    "kept": len(self._done), "max_requests": MAX_REQUESTS, **self.graph_check()}

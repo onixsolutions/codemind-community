@@ -89,7 +89,7 @@ text { fill: var(--text); font-size: 12px; pointer-events: none; }
 text.col { fill: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 text.none { fill: var(--muted); font-size: 12px; font-style: italic; }
 .node.url rect { stroke-dasharray: 4 3; }
-/* Live (prototype): what was recorded at run time is drawn in its own colour. */
+/* Live: what was recorded at run time is drawn in its own colour, apart from what was read from the code. */
 path.edge.live { stroke: var(--live); stroke-width: 2; }
 .node.ran rect:first-child { stroke-width: 2.5; }
 .node.bad rect:first-child { stroke: var(--bad); stroke-width: 2.5; }
@@ -103,6 +103,15 @@ aside ol.trace li.go { cursor: pointer; }
 aside ul.live li .nm, aside ol.trace li .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 aside ol.trace li.sql .nm { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--muted); }
 aside ol.trace li.other .nm { color: var(--muted); }
+aside .livebar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 10px 0 4px; }
+aside .livebar input.filter { flex: 1 1 160px; width: auto; margin: 0; }
+aside .livebar label.only { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); cursor: pointer; white-space: nowrap; }
+aside .livebar button.act { margin: 0; }
+aside ul.live li.bad { box-shadow: inset 3px 0 0 var(--bad); }
+aside ul.live li.sel { background: var(--hover); }
+aside .fail { color: var(--bad); font-size: 11px; font-weight: 600; }
+aside .warnbox.bad { border-left-color: var(--bad); }
+header button#btnLive.has { box-shadow: inset 0 -2px 0 var(--bad); }
 aside .tag { font-size: 10.5px; color: var(--live); border: 1px solid var(--live); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
 .node rect { fill: var(--panel); stroke-width: 1.5; }
 .node.sel rect { stroke-width: 3; }
@@ -182,7 +191,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const kinds = DATA.kinds;
   const EV = DATA.evidence || {};
-  const LIVE = { on: !!DATA.live, requests: [], stats: null, cache: new Map(), error: "", sig: "" };
+  const LIVE = { on: !!DATA.live, requests: [], stats: null, cache: new Map(), error: "", sig: "", filter: "", onlyFailed: false, last: null };
   const N = DATA.nodes.map((r, i) => ({ i, name: r[0], type: r[1], lang: r[2], file: r[3], group: r[4], methods: r[5], extra: r[6] || {} }));
   const E = DATA.edges.map((r, i) => ({ i, s: r[0], t: r[1], k: r[2] }));
   const out = N.map(() => []), inc = N.map(() => []);
@@ -888,7 +897,7 @@ const DATA = /*__CODEMIND_DATA__*/null;
     wire();
   }
 
-  // ── live (prototype): requests recorded at run time ──────────────────────
+  // ── live: requests recorded at run time ──────────────────────────────────
   // Only on the page served by `codemind trace` (DATA.live); the page written by `codemind view`
   // has none of this. What is drawn in the "live" colour was recorded while the backend ran;
   // the screens and frontend services on the left are read from the code, as everywhere else.
@@ -898,40 +907,108 @@ const DATA = /*__CODEMIND_DATA__*/null;
   const liveLabel = r => r.route ? `${r.method} ${r.route}` : r.name;
   const clock = ms => ms ? new Date(ms).toLocaleTimeString() : "";
   const RECORDED = `<span class="tag" title="Recorded while the backend ran, by the OpenTelemetry Java agent. Not read from the code.">recorded</span>`;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + "s")}`;
+  const KEPT_NOTE = st => `Recorded while the backend ran, by the OpenTelemetry Java agent; not read from the code. ` +
+    `Kept in memory only${st ? ` (the most recent ${st.max_requests})` : ""}, gone when <code>codemind trace</code> stops. ` +
+    `No headers, request bodies or response bodies are kept; values in SQL are masked by the agent, and the values Spring quotes in a rejected request's message are masked by CodeMind. ` +
+    `Other exception messages are kept as the application wrote them and may quote a value.`;
+  // What the agent was told to record, when the list was cut or limited to packages.
+  function settingsNote() {
+    const tr = DATA.trace || {}, notes = [];
+    const left = Object.entries(tr.left_out || {});
+    if (left.length) notes.push(`Not recorded: ${left.map(([r, n]) => `${n} ${r}`).join(", ")}, left out to keep the list at ${tr.max_classes} classes. Their methods do not appear as steps. Run <code>codemind trace --package …</code> to choose what to record.`);
+    if (tr.outside_packages) notes.push(`Only classes in ${esc((tr.packages || []).join(", "))} are recorded; ${plural(tr.outside_packages, "class", "classes")} outside are not.`);
+    return notes.length ? `<div class="hint">${notes.join(" ")}</div>` : "";
+  }
+  function mismatchNote(st) {
+    if (!st || !st.mismatch) return "";
+    return `<div class="warnbox"><b>The graph does not match the running code.</b> ${st.classes_missing} of ${st.classes_seen} project classes the agent recorded on its own ` +
+      `(controllers, repositories) are not in the graph, for example <code>${esc((st.missing_examples || [])[0] || "")}</code>. ` +
+      `The graph is probably from an older scan or another project. Run <code>codemind scan</code>, then restart <code>codemind trace</code> and the backend.</div>`;
+  }
+  function liveRow(r) {
+    const ex = r.exception ? ` · ${r.exception.split(".").pop()}` : "";
+    return `<li data-live="${r.id}" class="${r.failed ? "bad" : ""}${r.id === LIVE.last ? " sel" : ""}" title="${esc(liveLabel(r) + (r.exception ? "\n" + r.exception : ""))}">` +
+      `<span class="st" aria-label="${r.failed ? "failed, " : ""}status ${r.status == null ? "not recorded" : r.status}">${r.status == null ? "—" : r.status}</span>` +
+      `<span class="nm">${esc(liveLabel(r))}${r.failed ? ` <span class="fail">failed${esc(ex)}</span>` : ""}</span>` +
+      `<span class="k">${fmtMs(r.ms)} · ${esc(clock(r.started))}</span></li>`;
+  }
+  // The list itself is redrawn on every change; the filter box and the scroll position stay.
+  function fillLiveRows() {
+    const box = document.getElementById("liveRows");
+    if (!box) return;
+    const q = LIVE.filter.trim().toLowerCase(), st = LIVE.stats;
+    const rows = LIVE.requests.filter(r => (!q || liveLabel(r).toLowerCase().includes(q)) && (!LIVE.onlyFailed || r.failed));
+    const failed = LIVE.requests.filter(r => r.failed).length;
+    box.innerHTML = (LIVE.error ? `<div class="warnbox">${esc(LIVE.error)}</div>` : "") + mismatchNote(st) +
+      (LIVE.requests.length ? `<div class="meta">${plural(LIVE.requests.length, "request")}, newest first${failed ? `, ${failed} failed` : ""}.` +
+        (rows.length !== LIVE.requests.length ? ` ${rows.length} shown.` : "") + `</div>` : "") +
+      (rows.length ? `<ul class="live">${rows.map(liveRow).join("")}</ul>`
+        : LIVE.requests.length ? `<div class="meta">No request matches the filter.</div>`
+        : `<div class="meta">No request recorded yet. Start the backend with the agent (<code>codemind trace</code> printed the command), then use the application.</div>`) +
+      (st ? `<div class="hint">${plural(st.received, "span")} received.` + (st.waiting ? ` ${plural(st.waiting, "group")} of work with no HTTP request (startup, background jobs) ${st.waiting === 1 ? "is" : "are"} not listed.` : "") +
+        (st.dropped ? ` ${plural(st.dropped, "span")} not kept (over a limit).` : "") + `</div>` : "");
+    box.querySelectorAll("li[data-live]").forEach(li => li.onclick = () => setHash("live=" + li.dataset.live));
+  }
   function showLiveList() {
-    const rows = LIVE.requests, st = LIVE.stats;
     panel.innerHTML = `<h2>Live requests ${RECORDED}</h2>` +
-      `<div class="warnbox"><b>Prototype.</b> These requests were recorded while the backend ran, by the OpenTelemetry Java agent; they are not read from the code. They are kept in memory only${st ? ` (the most recent ${st.max_requests})` : ""} and are gone when <code>codemind trace</code> stops. No headers, request bodies or response bodies are kept; values in SQL are masked by the agent. An exception's message is kept as the application wrote it, and may quote a value from the request.</div>` +
-      (LIVE.error ? `<div class="hint">${esc(LIVE.error)}</div>` : "") +
-      (rows.length ? `<ul class="live">${rows.map(r => `<li data-live="${r.id}"${r.error ? ' class="bad"' : ""} title="${esc(r.exception || "")}"><span class="st">${r.status == null ? "—" : r.status}</span><span class="nm">${esc(liveLabel(r))}</span><span class="k">${fmtMs(r.ms)} · ${esc(clock(r.started))}</span></li>`).join("")}</ul>`
-        : `<div class="meta">No request yet. Start the backend with the agent (<code>codemind trace</code> prints the command), then use the application.</div>`) +
-      (st ? `<div class="hint">${st.received} spans received.` + (st.waiting ? ` ${st.waiting} group${st.waiting === 1 ? "" : "s"} of work with no HTTP request (startup, background jobs) ${st.waiting === 1 ? "is" : "are"} not listed.` : "") +
-        (st.dropped ? ` ${st.dropped} spans were not kept (over a limit).` : "") + `</div>` : "");
-    panel.querySelectorAll("li[data-live]").forEach(li => li.onclick = () => setHash("live=" + li.dataset.live));
+      `<div class="hint" style="margin-top:4px">${KEPT_NOTE(LIVE.stats)}</div>` + settingsNote() +
+      `<div class="livebar"><input class="filter" id="liveFilter" type="search" placeholder="Filter by path…" aria-label="Filter requests by path" value="${esc(LIVE.filter)}">` +
+      `<label class="only"><input type="checkbox" id="liveFailed"${LIVE.onlyFailed ? " checked" : ""}> Failed only</label>` +
+      `<button class="act" id="liveClear" title="Forget the requests recorded so far">Clear list</button></div>` +
+      `<div id="liveRows"></div>`;
+    fillLiveRows();
+    const f = document.getElementById("liveFilter");
+    f.addEventListener("input", () => { LIVE.filter = f.value; fillLiveRows(); });
+    document.getElementById("liveFailed").onchange = e => { LIVE.onlyFailed = e.target.checked; fillLiveRows(); };
+    document.getElementById("liveClear").onclick = () => fetch("live/clear", { method: "POST", headers: { "X-CodeMind-Clear": "1" } })
+      .then(r => { if (!r.ok) throw new Error(); LIVE.requests = []; LIVE.cache.clear(); LIVE.sig = ""; fillLiveRows(); poll(); })
+      .catch(() => { LIVE.error = "The list could not be cleared: the listener is not answering."; fillLiveRows(); });
+  }
+  // A failed request: what is known, in words. Never a cause that was not recorded.
+  function failureNote(t, excs) {
+    if (!t.failed || excs.length) return "";
+    const status = t.status == null ? "It failed" : `It ended with status ${t.status}`;
+    const how = t.mapped
+      ? `It ran ${plural(t.mapped, "recorded call")} of methods in the graph (the last to start: <code>${esc(t.last_method)}</code>) and ${plural(t.sql, "SQL statement")}. ${status}`
+      : `No method of a class in the graph was recorded for it: it was answered before any of them ran. ${status}`;
+    return `<div class="warnbox"><b>Failed, and no exception was recorded.</b> ${how}. ` +
+      `Why it ended this way was not recorded; the application log may say.</div>`;
+  }
+  function excBox(s) {
+    const e = s.exception, where = s.kind === "method" ? (s.cls.split(".").pop() + "." + s.method) : s.name;
+    const on = s.handler
+      ? `Recorded on the framework's call of <code>${esc(where)}</code>, which includes turning the request into the method's arguments.` +
+        (s.body ? "" : " No step inside the method was recorded.")
+      : `Recorded on <code>${esc(where)}</code>.`;
+    const frame = f => { const i = idIndex.get(f.node); return `<li class="go" data-node="${i}"><span class="nm">${esc(N[i].name)}.${esc(f.method)}</span><span class="k">${fileLink(f.file, f.line, f.file.split("/").pop() + (f.line ? ":" + f.line : ""))}</span></li>`; };
+    return `<div class="warnbox bad"><b>${esc(e.type || "Exception")}</b>${e.message ? ": " + esc(e.message) : ""}` +
+      `<div class="meta">${on}</div>` +
+      (e.frames.length ? `<div class="meta">Frames of the stack that are in the graph, innermost first (${e.frames.length} of ${e.frames_total}):</div><ol class="trace">${e.frames.map(frame).join("")}</ol>`
+        : `<div class="meta">No frame of its stack (${e.frames_total}) is in a class the graph knows: it was thrown in library or framework code.</div>`) + `</div>`;
   }
   function showLive(t, info) {
     const excs = t.steps.filter(s => s.exception && !s.exception.propagated);
-    const frame = f => { const i = idIndex.get(f.node); return `<li class="go" data-node="${i}"><span class="nm">${esc(N[i].name)}.${esc(f.method)}</span><span class="k">${fileLink(f.file, f.line, f.file.split("/").pop() + (f.line ? ":" + f.line : ""))}</span></li>`; };
     const row = s => {
       const i = s.kind === "method" && s.node ? idIndex.get(s.node) : null;
       const name = s.kind === "sql" ? esc(s.sql) : s.kind === "method" ? esc((s.cls.split(".").pop()) + "." + s.method) : esc(s.name);
-      return `<li class="${s.kind}${s.error ? " bad" : ""}${i != null ? " go" : ""}"${i != null ? ` data-node="${i}"` : ""} style="padding-left:${6 + s.depth * 12}px" title="${s.kind === "method" ? esc(s.cls) : ""}">` +
+      return `<li class="${s.kind}${s.error ? " bad" : ""}${i != null ? " go" : ""}"${i != null ? ` data-node="${i}"` : ""} style="padding-left:${6 + Math.min(s.depth, 8) * 10}px" title="${s.kind === "method" ? esc(s.cls) : ""}">` +
         (i != null ? `<span class="dot" style="background:${color(N[i].role)}"></span>` : "") +
-        `<span class="nm">${name}${s.kind === "method" && i == null ? ` <span class="k">not in the graph</span>` : ""}</span>` +
+        `<span class="nm">${name}${s.kind === "method" && i == null ? ` <span class="k">not in the graph</span>` : ""}` +
+        (s.handler ? ` <span class="k" title="The framework calling the controller method, recorded by the agent">call</span>` : "") +
+        (s.exception && !s.exception.propagated ? ` <span class="fail">threw</span>` : "") + `</span>` +
+        (i != null && s.file ? `<span class="k">${fileLink(s.file, s.line, "open")}</span>` : "") +
         `<span class="k">${s.count > 1 ? "×" + s.count + " · " : ""}${fmtMs(s.ms)}</span></li>`;
     };
     panel.innerHTML = `<h2>${esc(liveLabel(t))} ${RECORDED}</h2>` +
-      `<div class="meta">${t.status == null ? "No status recorded" : "Status " + t.status} · ${fmtMs(t.ms)} · ${esc(clock(t.started))}. ` +
-      `${t.methods} method call${t.methods === 1 ? "" : "s"} (${t.mapped} in the graph, ${t.unmapped} not), ${t.sql} SQL statement${t.sql === 1 ? "" : "s"}, ${t.other} other step${t.other === 1 ? "" : "s"}.</div>` +
-      excs.map(s => `<div class="warnbox"><b>${esc(s.exception.type || "Exception")}</b>${s.exception.message ? ": " + esc(s.exception.message) : ""}` +
-        `<div class="meta">Recorded on ${esc(s.name)}.</div>` +
-        (s.exception.frames.length ? `<div class="meta">Frames of the stack that are in the graph, innermost first (${s.exception.frames.length} of ${s.exception.frames_total}):</div><ol class="trace">${s.exception.frames.map(frame).join("")}</ol>`
-          : `<div class="meta">No frame of its stack (${s.exception.frames_total}) is in a class the graph knows.</div>`) + `</div>`).join("") +
-      (t.error && !excs.length ? `<div class="hint">The request failed, but no exception was recorded on any step: it was thrown and handled outside the recorded methods (for example by the framework before the controller ran).</div>` : "") +
+      `<div class="meta"><span class="${t.failed ? "fail" : ""}">${t.status == null ? "No status recorded" : "Status " + t.status}</span> · ${fmtMs(t.ms)} · ${esc(clock(t.started))}. ` +
+      `${plural(t.methods, "method call")} (${t.mapped} in the graph, ${t.unmapped} not), ${plural(t.sql, "SQL statement")}, ${plural(t.other, "other step")}.</div>` +
+      excs.map(excBox).join("") + failureNote(t, excs) +
       `<h3>What ran, in order</h3><ol class="trace">${t.steps.map(row).join("")}</ol>` +
       (t.steps_left_out ? `<div class="meta">…and ${t.steps_left_out} more steps not shown.</div>` : "") +
       (t.truncated ? `<div class="hint">This request had more spans than are kept; the list is incomplete.</div>` : "") +
-      `<div class="hint">Durations include everything a step called. A class marked "not in the graph" was recorded but CodeMind has no component with that exact name, so it is listed and not drawn.</div>` +
+      `<div class="hint">Durations include everything a step called. "open" opens the class in your editor. A class marked "not in the graph" was recorded but CodeMind has no component with that exact name, so it is listed and not drawn.</div>` +
+      settingsNote() +
       `<h3>Frontend code that calls this route (from the code)</h3>` +
       (info.callers.length ? `<ul>${info.callers.map(i => item(i, N[i].type)).join("")}</ul>` : `<div class="meta">The graph has no frontend call recorded for this route.${info.bare ? ` ${info.bare} frontend link(s) to this controller have no recorded URL, so they could not be compared.` : ""}</div>`) +
       `<div class="hint">The browser is not recorded, so which screen sent this request is not known. These are the frontend services whose code calls this route, and every screen that uses those services for anything.</div>` +
@@ -944,12 +1021,22 @@ const DATA = /*__CODEMIND_DATA__*/null;
     });
     document.getElementById("liveBack").onclick = () => setHash("live");
   }
+  // In the component panel: the kept requests that ran through this component.
+  function liveThrough(i) {
+    if (!LIVE.on) return "";
+    const id = (DATA.ids || [])[i], rows = LIVE.requests.filter(r => (r.nodes || []).includes(id));
+    return `<h3>Recorded requests through it (${rows.length}) ${RECORDED}</h3>` +
+      (rows.length ? `<ul class="live">${rows.slice(0, 20).map(liveRow).join("")}</ul>` +
+        (rows.length > 20 ? `<div class="meta">…and ${rows.length - 20} more in the Live list.</div>` : "")
+        : `<div class="meta">None of the ${plural(LIVE.requests.length, "request")} kept ran a recorded method of it.</div>`);
+  }
   function liveView(refit) {
     setSeg("live");
     const id = state.live, t = id && LIVE.cache.get(id);
+    if (id) LIVE.last = id;
     if (!id) {
       vp.textContent = "";
-      notice("Live (prototype): requests recorded while the backend ran. Choose one on the right to see what it ran through.");
+      notice("Live: requests recorded while the backend ran. Choose one to see what it ran through, in order, drawn on the graph.");
       return showLiveList();
     }
     if (!t) {
@@ -1042,24 +1129,38 @@ const DATA = /*__CODEMIND_DATA__*/null;
     else if (state.sel.edge != null) showEdge(state.sel.edge); else if (state.sel.node != null) showNode(state.sel.node);
     refreshHighlight();
   }
-  if (LIVE.on) {
-    const btn = document.createElement("button");
-    btn.id = "btnLive"; btn.textContent = "Live"; btn.title = "Requests recorded while the backend ran (prototype)";
-    document.getElementById("btnFlow").after(btn);
-    btn.onclick = () => setHash("live");
-    const poll = () => fetch("live.json").then(r => r.json()).then(d => {
+  // Polled every 1.5 s while the page is open. The open request and the list's filter stay as
+  // they are; only what changed is redrawn.
+  function poll() {
+    const btn = document.getElementById("btnLive");
+    return fetch("live.json").then(r => r.json()).then(d => {
       const sig = JSON.stringify(d.requests.map(r => [r.id, r.spans]));
       const changed = sig !== LIVE.sig;
       LIVE.sig = sig; LIVE.requests = d.requests; LIVE.stats = d; LIVE.error = "";
+      const failed = d.requests.filter(r => r.failed).length;
       btn.textContent = d.requests.length ? `Live (${d.requests.length})` : "Live";
+      btn.classList.toggle("has", failed > 0);
+      btn.title = `Requests recorded while the backend ran: ${d.requests.length} kept` + (failed ? `, ${failed} failed` : "");
+      if (!changed) return;
+      const through = document.getElementById("liveThrough");
+      if (through && through.dataset.i != null) {          // a component's panel is open: refresh its list only
+        through.innerHTML = liveThrough(+through.dataset.i);
+        through.querySelectorAll("li[data-live]").forEach(li => li.onclick = () => setHash("live=" + li.dataset.live));
+      }
       if (state.view !== "live") return;
-      if (!state.live && !state.sel && changed) return showLiveList();
+      if (!state.live && !state.sel) return fillLiveRows();
       const open = state.live && LIVE.cache.get(state.live), row = d.requests.find(r => r.id === state.live);
       if (open && row && row.spans !== open.spans) { LIVE.cache.delete(state.live); draw(false); }   // late spans arrived
     }).catch(() => {
       LIVE.error = "The listener is not answering: codemind trace has stopped, so this list no longer updates.";
-      if (state.view === "live" && !state.live && !state.sel) showLiveList();
+      if (state.view === "live" && !state.live && !state.sel) fillLiveRows();
     });
+  }
+  if (LIVE.on) {
+    const btn = document.createElement("button");
+    btn.id = "btnLive"; btn.textContent = "Live"; btn.title = "Requests recorded while the backend ran";
+    document.getElementById("btnFlow").after(btn);
+    btn.onclick = () => setHash("live");
     poll(); setInterval(poll, 1500);
   }
 
@@ -1309,11 +1410,13 @@ const DATA = /*__CODEMIND_DATA__*/null;
       (n.extra.notes ? `<h3>Notes</h3><div>${esc(n.extra.notes)}</div>` : "") +
       (n.extra.routes ? `<h3>Serves (${n.extra.routes_total || n.extra.routes.length})</h3><div class="meta">${n.extra.routes.map(esc).join("<br>")}${more(n.extra.routes_total, n.extra.routes.length, "routes")}</div>` : "") +
       (n.extra.calls ? `<h3>Calls endpoints (${n.extra.calls_total || n.extra.calls.length})</h3><div class="meta">${n.extra.calls.map(esc).join("<br>")}${more(n.extra.calls_total, n.extra.calls.length, "endpoints")}</div>` : "") +
+      (LIVE.on ? `<div id="liveThrough" data-i="${i}">${liveThrough(i)}</div>` : "") +
       list(out[i], "Depends on", "t") + list(inc[i], "Used by", "s") +
       methodsHtml(n) +
       `<div class="hint">Click a row to see why the link exists.</div>`;
     wire();
     wireMethods();
+    panel.querySelectorAll("#liveThrough li[data-live]").forEach(li => li.onclick = () => setHash("live=" + li.dataset.live));
     document.getElementById("pathTo").onclick = () => {
       document.getElementById("pathBox").hidden = false; document.getElementById("pathInput").focus();
     };
